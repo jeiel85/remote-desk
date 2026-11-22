@@ -1,0 +1,506 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>remote-desk — 화면을 보내지 않고, 다시 그립니다</title>
+<meta name="description" content="Windows 앱의 UI Automation 트리를 읽어 모바일 네이티브 화면으로 다시 그리는 원격 접속 실험.">
+<meta property="og:title" content="remote-desk">
+<meta property="og:description" content="화면을 보내지 않습니다. 다시 그립니다. Windows 앱을 휴대폰 화면 문법으로 재구성하는 원격 접속 실험.">
+<meta property="og:type" content="website">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --mica: #E8ECF1;
+  --sheet: #F7F8FA;
+  --ink: #0E1320;
+  --graphite: #5A6372;
+  --rule: #CDD3DC;
+  --trace: #4B2EF0;
+  --trace-soft: rgba(75, 46, 240, .08);
+  --highlight: #FFD43B;
+  --node-bg: #FFFFFF;
+  --sans: "IBM Plex Sans KR", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --mica: #0F131B; --sheet: #171C26; --ink: #E9EDF3; --graphite: #8E97A6; --rule: #2A3140;
+    --trace: #8C7BFF; --trace-soft: rgba(140, 123, 255, .10); --node-bg: #1D2330; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --mica: #0F131B; --sheet: #171C26; --ink: #E9EDF3; --graphite: #8E97A6; --rule: #2A3140;
+  --trace: #8C7BFF; --trace-soft: rgba(140, 123, 255, .10); --node-bg: #1D2330; color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--mica); color: var(--ink);
+  font-family: var(--sans); font-size: 17px; line-height: 1.7; letter-spacing: -0.005em;
+  word-break: keep-all; overflow-wrap: anywhere;
+}
+a { color: var(--trace); text-underline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--trace); outline-offset: 3px; border-radius: 4px; }
+code, .mono { font-family: var(--mono); font-size: .88em; }
+
+.wrap { width: min(1120px, 100% - 32px); margin-inline: auto; }
+
+/* ---------- 상단 ---------- */
+.top { display: flex; align-items: center; justify-content: space-between; padding: 22px 0; }
+.brand { font-family: var(--mono); font-weight: 500; font-size: 15px; color: var(--ink); text-decoration: none; display: inline-flex; gap: 10px; align-items: center; }
+.brand-mark { width: 18px; height: 18px; border: 1.5px solid var(--trace); border-radius: 3px; position: relative; }
+.brand-mark::after { content: ""; position: absolute; right: -5px; bottom: -5px; width: 8px; height: 12px; border: 1.5px solid var(--trace); border-radius: 2px; background: var(--mica); }
+.top nav { display: flex; gap: 22px; font-size: 15px; }
+.top nav a { color: var(--graphite); text-decoration: none; }
+.top nav a:hover { color: var(--ink); }
+
+/* ---------- 히어로 ---------- */
+.hero { padding: 56px 0 40px; }
+.status { font-family: var(--mono); font-size: 13px; color: var(--graphite); display: inline-flex; gap: 8px; align-items: center; }
+.status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--highlight); box-shadow: 0 0 0 3px rgba(255, 212, 59, .25); }
+h1 {
+  font-size: clamp(40px, 7.2vw, 88px); line-height: 1.08; letter-spacing: -0.045em; font-weight: 700;
+  margin: 18px 0 0;
+}
+h1 .strike { color: var(--graphite); font-weight: 500; text-decoration: line-through; text-decoration-thickness: 3px; text-decoration-color: var(--rule); }
+h1 .redraw { position: relative; display: inline-block; white-space: nowrap; margin-top: .22em; }
+h1 .redraw::after {
+  content: "Text · 새로 그린 노드"; position: absolute; left: -6px; top: calc(100% + 10px); font: 500 13px/1 var(--mono); letter-spacing: 0;
+  color: var(--mica); background: var(--trace); padding: 4px 7px; border-radius: 0 0 4px 4px;
+}
+h1 .redraw-box { outline: 2px solid var(--trace); outline-offset: 6px; border-radius: 2px; }
+.lede { max-width: 640px; margin: 52px 0 0; font-size: clamp(17px, 2vw, 19px); color: var(--graphite); }
+.lede strong { color: var(--ink); font-weight: 500; }
+.ctas { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 30px; }
+.btn {
+  display: inline-flex; align-items: center; gap: 8px; padding: 12px 18px; border-radius: 8px;
+  font: 500 15px/1 var(--sans); text-decoration: none; border: 1.5px solid var(--ink); color: var(--ink);
+}
+.btn-solid { background: var(--ink); color: var(--mica); }
+.btn:hover { transform: translateY(-1px); }
+
+/* ---------- 재배치 무대 (시그니처) ---------- */
+.stage-shell { margin-top: 56px; background: var(--sheet); border: 1px solid var(--rule); border-radius: 14px; padding: 16px; }
+.stage-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 4px 14px; }
+.seg { display: inline-flex; border: 1px solid var(--rule); border-radius: 8px; padding: 3px; background: var(--mica); }
+.seg button {
+  font: 500 14px/1 var(--sans); padding: 9px 14px; border: 0; border-radius: 6px; background: transparent; color: var(--graphite); cursor: pointer;
+}
+.seg button[aria-pressed="true"] { background: var(--node-bg); color: var(--ink); box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
+.stage-caption { font-size: 14px; color: var(--graphite); margin: 0; }
+
+.stage {
+  position: relative; aspect-ratio: 16 / 10; border-radius: 10px; overflow: hidden; container-type: inline-size;
+  background:
+    linear-gradient(var(--trace-soft) 1px, transparent 1px) 0 0 / 2.5% 4%,
+    linear-gradient(90deg, var(--trace-soft) 1px, transparent 1px) 0 0 / 2.5% 4%,
+    var(--mica);
+}
+.node {
+  position: absolute; left: calc(var(--x) * 1%); top: calc(var(--y) * 1%); width: calc(var(--w) * 1%); height: calc(var(--h) * 1%);
+  border: 1px solid var(--trace); border-radius: var(--r, 4px); background: var(--node-bg);
+  display: flex; flex-flow: row wrap; align-content: flex-start; align-items: baseline; column-gap: .7cqw; row-gap: .45cqw;
+  padding: .55cqw .7cqw; overflow: hidden;
+  transition: left .8s var(--ease), top .8s var(--ease), width .8s var(--ease), height .8s var(--ease),
+              opacity .5s ease, border-radius .8s var(--ease), background-color .3s;
+  transition-delay: var(--delay, 0ms); cursor: default; opacity: var(--o, 1);
+  --ease: cubic-bezier(.75, 0, .2, 1);
+}
+.node.container { background: transparent; border-style: dashed; z-index: 0; }
+.node.frame { background: var(--sheet); border-width: 1.5px; z-index: 0; }
+.node.chrome { background: var(--node-bg); }
+.node:not(.container):not(.frame) { z-index: 2; }
+.node .tag { font: 500 clamp(7px, 1.05cqw, 12px)/1.1 var(--mono); color: var(--trace); white-space: nowrap; }
+.node .nm { font: 500 clamp(8px, 1.3cqw, 14px)/1.2 var(--sans); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1 1 0; }
+.node .line { flex: 0 0 100%; height: .7cqw; min-height: 3px; border-radius: 2px; background: var(--rule); }
+.node .line.s { flex-basis: 62%; }
+.node:hover, .node:focus-visible, .node.picked { outline: 2.5px solid var(--highlight); outline-offset: 1px; background-color: color-mix(in srgb, var(--highlight) 14%, var(--node-bg)); z-index: 5; }
+.node.container:hover, .node.frame:hover { background-color: color-mix(in srgb, var(--highlight) 8%, transparent); }
+@container (max-width: 560px) {
+  .node .nm { display: none; }
+  .node { padding: 2px 3px; }
+}
+
+.readout {
+  margin-top: 14px; padding: 12px 14px; border-radius: 8px; background: var(--mica); border: 1px solid var(--rule);
+  font: 400 13.5px/1.5 var(--mono); color: var(--graphite); overflow-x: auto; white-space: nowrap;
+}
+.readout b { color: var(--ink); font-weight: 500; }
+.readout .k { color: var(--trace); }
+
+/* ---------- 공통 섹션 ---------- */
+.band { padding: 96px 0 0; }
+.eyebrow { font: 500 13px/1 var(--mono); color: var(--trace); letter-spacing: .02em; margin: 0 0 16px; }
+h2 { font-size: clamp(28px, 4.2vw, 44px); line-height: 1.2; letter-spacing: -0.035em; margin: 0; max-width: 780px; }
+.band > .wrap > p.intro { max-width: 680px; color: var(--graphite); margin: 18px 0 0; }
+
+/* 픽셀 vs 구조 */
+.versus { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 40px; }
+.panel { background: var(--sheet); border: 1px solid var(--rule); border-radius: 12px; padding: 26px; min-width: 0; }
+.panel h3 { margin: 0 0 6px; font-size: 19px; letter-spacing: -0.02em; }
+.panel p { margin: 0; color: var(--graphite); font-size: 15.5px; }
+.pixels {
+  margin-top: 20px; aspect-ratio: 16 / 9; border-radius: 6px;
+  background:
+    repeating-linear-gradient(90deg, rgba(90, 99, 114, .18) 0 3px, transparent 3px 6px),
+    repeating-linear-gradient(0deg, rgba(90, 99, 114, .14) 0 3px, transparent 3px 6px),
+    linear-gradient(135deg, #9aa4b3, #c9d0da 40%, #7f8a9b);
+  position: relative; filter: saturate(.6);
+}
+.pixels span { position: absolute; right: 10px; bottom: 10px; font: 500 12px/1 var(--mono); color: #fff; background: rgba(14, 19, 32, .7); padding: 5px 7px; border-radius: 4px; }
+pre.tree {
+  margin: 20px 0 0; padding: 18px; border-radius: 6px; background: #0B0F17; color: #D9DEE7; border: 1px solid var(--rule);
+  font: 400 13.5px/1.65 var(--mono); overflow-x: auto;
+}
+pre.tree .t { color: #B3A8FF; }
+pre.tree .s { color: var(--highlight); }
+pre.tree .c { color: #7C8698; }
+
+/* 동작 방식: 실제 순서가 있는 파이프라인 */
+.pipe { list-style: none; padding: 0; margin: 40px 0 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; border-top: 1.5px solid var(--ink); }
+.pipe li { padding: 22px 22px 0 0; }
+.pipe li + li { padding-left: 22px; border-left: 1px solid var(--rule); }
+.pipe .step { font: 500 13px/1 var(--mono); color: var(--trace); }
+.pipe h3 { margin: 12px 0 8px; font-size: 20px; letter-spacing: -0.02em; }
+.pipe p { margin: 0; color: var(--graphite); font-size: 15.5px; }
+.pipe code { color: var(--ink); }
+
+/* 실측 */
+.meta { margin-top: 12px; font: 400 13px/1.6 var(--mono); color: var(--graphite); }
+.metrics { margin-top: 36px; border-top: 1.5px solid var(--ink); }
+.row {
+  display: grid; grid-template-columns: 1.4fr 1fr 1fr 1fr 1.7fr; gap: 20px; align-items: center;
+  padding: 18px 0; border-bottom: 1px solid var(--rule);
+}
+.row.head { font: 500 12.5px/1.3 var(--mono); color: var(--graphite); padding: 12px 0; }
+.app b { display: block; font-size: 17px; letter-spacing: -0.02em; }
+.app span { font: 400 12.5px/1.4 var(--mono); color: var(--graphite); }
+.bar { font: 500 14px/1 var(--mono); }
+.bar i { display: block; height: 6px; margin-top: 8px; border-radius: 3px; background: var(--rule); position: relative; overflow: hidden; }
+.bar i::after { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--v); background: var(--trace); border-radius: 3px; }
+.bar.slow i::after { background: var(--highlight); }
+.verdict { font-size: 14.5px; color: var(--graphite); line-height: 1.55; }
+.verdict b { color: var(--ink); font-weight: 500; }
+.cell-label { display: none; }
+
+/* 한계 */
+.limits { margin-top: 40px; display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+.limit { background: var(--sheet); border: 1px solid var(--rule); border-radius: 12px; padding: 22px 24px; }
+.limit h3 { margin: 0 0 6px; font-size: 17.5px; letter-spacing: -0.02em; }
+.limit p { margin: 0; color: var(--graphite); font-size: 15px; }
+.limit .then { display: block; margin-top: 12px; font: 500 13px/1.5 var(--mono); color: var(--trace); }
+
+/* 로드맵 */
+.road { list-style: none; padding: 0; margin: 36px 0 0; max-width: 720px; }
+.road li { display: grid; grid-template-columns: 28px 1fr; gap: 12px; padding: 13px 0; border-bottom: 1px solid var(--rule); }
+.road li::before { content: ""; width: 16px; height: 16px; margin-top: 5px; border: 1.5px solid var(--graphite); border-radius: 4px; }
+.road li.done::before { background: var(--trace); border-color: var(--trace); box-shadow: inset 0 0 0 3px var(--mica); }
+.road li.done { color: var(--graphite); }
+
+footer { margin-top: 110px; padding: 28px 0 40px; border-top: 1px solid var(--rule); font-size: 14px; color: var(--graphite); }
+footer .wrap { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; }
+
+/* ---------- 반응형 ---------- */
+@media (max-width: 860px) {
+  .versus, .limits { grid-template-columns: 1fr; }
+  .pipe { grid-template-columns: 1fr; }
+  .pipe li, .pipe li + li { padding: 20px 0; border-left: 0; border-bottom: 1px solid var(--rule); }
+  .row.head { display: none; }
+  .row { grid-template-columns: 1fr 1fr 1fr; gap: 14px 16px; }
+  .row .app, .row .verdict { grid-column: 1 / -1; }
+  .cell-label { display: block; font: 400 11.5px/1.35 var(--mono); color: var(--graphite); margin-bottom: 6px; }
+  .band { padding-top: 72px; }
+  .top nav a.hide-sm { display: none; }
+}
+@media (max-width: 520px) {
+  .stage { aspect-ratio: 4 / 3; }
+  .stage-shell { padding: 10px; }
+  h1 .redraw::after { font-size: 11px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .node { transition: none; }
+  .btn:hover { transform: none; }
+}
+</style>
+</head>
+<body>
+
+<header class="wrap top">
+  <a class="brand" href="#top" aria-label="remote-desk 처음으로"><span class="brand-mark" aria-hidden="true"></span>remote-desk</a>
+  <nav aria-label="페이지 내 이동">
+    <a href="#how" class="hide-sm">동작 방식</a>
+    <a href="#data">실측 결과</a>
+    <a href="https://github.com/jeiel85/remote-desk">GitHub</a>
+  </nav>
+</header>
+
+<main id="top">
+  <section class="wrap hero">
+    <span class="status">개념 검증 단계 · 2026년 11월</span>
+    <h1>화면을 <span class="strike">보내지</span> 않습니다.<br><span class="redraw"><span class="redraw-box">다시 그립니다.</span></span></h1>
+    <p class="lede">
+      remote-desk는 집에 있는 PC의 Windows 앱을 휴대폰에서 쓰기 위한 실험입니다.
+      화면을 영상으로 보내는 대신 <strong>앱의 버튼·목록·입력칸 구조를 읽어서 휴대폰 화면에 맞게 다시 배치</strong>합니다.
+      글자는 휴대폰 글꼴로 선명하게 보이고, 휴대폰에서 탭하면 PC에서 그 버튼이 눌립니다.
+    </p>
+    <div class="ctas">
+      <a class="btn btn-solid" href="https://github.com/jeiel85/remote-desk">GitHub에서 보기</a>
+      <a class="btn" href="#data">5개 앱 실측 결과</a>
+    </div>
+
+    <div class="stage-shell">
+      <div class="stage-bar">
+        <div class="seg" role="group" aria-label="보기 전환">
+          <button type="button" data-mode="desktop" aria-pressed="true">PC 원본</button>
+          <button type="button" data-mode="mobile" aria-pressed="false">휴대폰으로 다시 그리기</button>
+        </div>
+        <p class="stage-caption" id="stage-caption" aria-live="polite">Windows가 알려 주는 UI 트리 그대로의 배치</p>
+      </div>
+      <div class="stage" id="stage" aria-label="같은 UI 요소가 PC 배치에서 휴대폰 배치로 재배치되는 시연"></div>
+      <div class="readout" id="readout" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <section class="band" id="why">
+    <div class="wrap">
+      <p class="eyebrow">픽셀 대신 구조</p>
+      <h2>지금의 원격 데스크톱은 1920×1080 화면을 그대로 휴대폰에 밀어 넣습니다.</h2>
+      <p class="intro">해상도를 조절해도 PC용 배치는 그대로라서, 휴대폰에서는 확대하고 끌고 작은 버튼을 겨눠야 합니다. remote-desk는 화면을 찍지 않고, Windows가 스크린 리더에게 알려 주는 정보를 읽습니다.</p>
+      <div class="versus">
+        <div class="panel">
+          <h3>기존 원격 데스크톱이 보내는 것</h3>
+          <p>PC 화면 그대로의 영상 프레임. 네트워크가 느려지면 글자부터 뭉개집니다.</p>
+          <div class="pixels" role="img" aria-label="뭉개진 화면 프레임을 표현한 그림"><span>frame · 1920×1080</span></div>
+        </div>
+        <div class="panel">
+          <h3>remote-desk가 보내는 것</h3>
+          <p>앱이 직접 밝힌 요소의 종류·이름·할 수 있는 동작. 아래는 OpenCode 창에서 실제로 읽은 노드입니다.</p>
+<pre class="tree" aria-label="UI 트리 예시"><span class="c">// OpenCode 창에서 읽은 노드 3개</span>
+{ <span class="t">"type"</span>: <span class="s">"Button"</span>, <span class="t">"name"</span>: <span class="s">"새 세션"</span>,
+  <span class="t">"patterns"</span>: [<span class="s">"Invoke"</span>] }
+{ <span class="t">"type"</span>: <span class="s">"Edit"</span>, <span class="t">"name"</span>: <span class="s">"프롬프트"</span>,
+  <span class="t">"patterns"</span>: [<span class="s">"Value"</span>, <span class="s">"Text"</span>] }
+{ <span class="t">"type"</span>: <span class="s">"Button"</span>, <span class="t">"name"</span>: <span class="s">"에이전트 선택"</span>,
+  <span class="t">"patterns"</span>: [<span class="s">"ExpandCollapse"</span>] }</pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band" id="how">
+    <div class="wrap">
+      <p class="eyebrow">동작 방식</p>
+      <h2>읽고, 다시 배치하고, 돌려보냅니다.</h2>
+      <ol class="pipe">
+        <li>
+          <span class="step">1 · PC 에이전트</span>
+          <h3>UI 트리 읽기</h3>
+          <p>Windows <code>UI Automation</code>으로 창 하나의 모든 요소를 캐시 요청 한 번에 가져옵니다. 이후로는 바뀐 부분만 보냅니다.</p>
+        </li>
+        <li>
+          <span class="step">2 · 휴대폰</span>
+          <h3>휴대폰 문법으로 재배치</h3>
+          <p>사이드바는 칩 줄이나 서랍으로, 창 제어 버튼은 버리고, 입력칸은 엄지 닿는 아래로. 앱마다 배치 규칙을 기억해 둡니다.</p>
+        </li>
+        <li>
+          <span class="step">3 · 다시 PC</span>
+          <h3>동작을 그대로 실행</h3>
+          <p>탭은 <code>Invoke</code>, 입력은 <code>SetValue</code>, 펼치기는 <code>ExpandCollapse</code>. 마우스를 흉내 내지 않고 요소에 직접 명령합니다.</p>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="band" id="data">
+    <div class="wrap">
+      <p class="eyebrow">실측 결과</p>
+      <h2>실제로 쓰는 에이전트 앱 4개와 파일 탐색기의 트리를 읽어 봤습니다.</h2>
+      <p class="intro">"이름 있는 조작 요소"는 누를 수 있는 요소 중 이름이 붙어 있는 비율입니다. 이름이 있어야 휴대폰에서 버튼에 글자를 달 수 있습니다. 읽기 시간은 창 전체를 세 번 읽은 범위입니다.</p>
+      <p class="meta">Windows 11 Pro · .NET 10 · UIA COM 캐시 요청(TreeScope_Subtree, ControlView) · 2026-11-23</p>
+
+      <div class="metrics" role="table" aria-label="앱별 UI 트리 측정 결과">
+        <div class="row head" role="row">
+          <span role="columnheader">앱</span><span role="columnheader">요소 수</span><span role="columnheader">이름 있는 조작 요소</span><span role="columnheader">전체 읽기</span><span role="columnheader">판단</span>
+        </div>
+        <div class="row" role="row">
+          <div class="app" role="cell"><b>Claude 데스크톱</b><span>Chromium · Electron</span></div>
+          <div class="bar" role="cell"><span class="cell-label">요소 수</span>444</div>
+          <div class="bar" role="cell" style="--v:69%"><span class="cell-label">이름 있는 조작 요소</span>69%<i></i></div>
+          <div class="bar" role="cell"><span class="cell-label">전체 읽기</span>72–93ms</div>
+          <div class="verdict" role="cell"><b>재구성 가능.</b> 대화 본문 텍스트가 보입니다. 아이콘 버튼 31%는 이름이 없어 추론이 필요합니다.</div>
+        </div>
+        <div class="row" role="row">
+          <div class="app" role="cell"><b>Codex (ChatGPT 앱)</b><span>Chromium · Electron</span></div>
+          <div class="bar" role="cell"><span class="cell-label">요소 수</span>447</div>
+          <div class="bar" role="cell" style="--v:88%"><span class="cell-label">이름 있는 조작 요소</span>88%<i></i></div>
+          <div class="bar" role="cell"><span class="cell-label">전체 읽기</span>95–215ms</div>
+          <div class="verdict" role="cell"><b>재구성 가능.</b> 측정한 앱 중 Electron 계열에서 이름 붙은 비율이 가장 높습니다.</div>
+        </div>
+        <div class="row" role="row">
+          <div class="app" role="cell"><b>Antigravity</b><span>Chromium · Electron</span></div>
+          <div class="bar" role="cell"><span class="cell-label">요소 수</span>102</div>
+          <div class="bar" role="cell" style="--v:93%"><span class="cell-label">이름 있는 조작 요소</span>93%<i></i></div>
+          <div class="bar" role="cell"><span class="cell-label">전체 읽기</span>29–45ms</div>
+          <div class="verdict" role="cell"><b>유망, 추가 측정 필요.</b> 시작 화면만 측정했습니다. 작업 공간을 연 상태로 다시 잽니다.</div>
+        </div>
+        <div class="row" role="row">
+          <div class="app" role="cell"><b>OpenCode</b><span>Chromium · Electron</span></div>
+          <div class="bar" role="cell"><span class="cell-label">요소 수</span>48</div>
+          <div class="bar" role="cell" style="--v:100%"><span class="cell-label">이름 있는 조작 요소</span>100%<i></i></div>
+          <div class="bar" role="cell"><span class="cell-label">전체 읽기</span>22–31ms</div>
+          <div class="verdict" role="cell"><b>조작부만 보임.</b> 세션·프롬프트·에이전트 선택은 읽히지만 대화 본문은 트리에 없습니다. 앱 API 어댑터 후보입니다.</div>
+        </div>
+        <div class="row" role="row">
+          <div class="app" role="cell"><b>파일 탐색기</b><span>DirectUI · XAML · Win32</span></div>
+          <div class="bar" role="cell"><span class="cell-label">요소 수</span>213</div>
+          <div class="bar" role="cell" style="--v:97%"><span class="cell-label">이름 있는 조작 요소</span>97%<i></i></div>
+          <div class="bar slow" role="cell"><span class="cell-label">전체 읽기</span>411–648ms</div>
+          <div class="verdict" role="cell"><b>구조는 가장 풍부, 읽기는 가장 느림.</b> 파일마다 이름·날짜·유형·크기 칸이 나옵니다. 변경 이벤트로 증분 갱신해야 합니다.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band" id="limits">
+    <div class="wrap">
+      <p class="eyebrow">아직 안 되는 것</p>
+      <h2>모든 앱을 다시 그릴 수는 없습니다. 그래서 대체 경로를 같이 둡니다.</h2>
+      <div class="limits">
+        <div class="limit">
+          <h3>최소화된 창은 아무것도 내놓지 않습니다</h3>
+          <p>OpenCode 창을 최소화한 채 읽으면 요소가 15개뿐이었고, 복원하자 48개가 됐습니다. 창 좌표가 -32000으로 밀려나며 내용을 만들지 않습니다.</p>
+          <span class="then">→ 에이전트가 대상 창을 복원된 상태로 유지</span>
+        </div>
+        <div class="limit">
+          <h3>이름 없는 아이콘 버튼</h3>
+          <p>Claude 데스크톱의 누를 수 있는 요소 중 31%는 이름이 비어 있습니다. 휴대폰에서 무슨 버튼인지 표시할 수 없습니다.</p>
+          <span class="then">→ 아이콘 이미지 인식 + 앱별 이름표 사전</span>
+        </div>
+        <div class="limit">
+          <h3>내용을 트리에 싣지 않는 앱</h3>
+          <p>OpenCode는 대화 본문이 트리에 나오지 않습니다. 카카오톡처럼 UI를 직접 그리는 앱은 더 적게 나옵니다.</p>
+          <span class="then">→ 앱 자체 API 어댑터, 없으면 화면 인식</span>
+        </div>
+        <div class="limit">
+          <h3>캔버스, 게임, 관리자 권한 창</h3>
+          <p>그림판 캔버스나 게임은 다시 그릴 구조가 없습니다. UAC 확인창과 잠금 화면은 일반 권한으로 조작할 수 없습니다.</p>
+          <span class="then">→ 그 창만 잘라서 영상으로 보내는 폴백</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band" id="roadmap">
+    <div class="wrap">
+      <p class="eyebrow">진행 상황</p>
+      <h2>지금은 "다시 그릴 재료가 충분한가"를 확인한 단계입니다.</h2>
+      <ul class="road">
+        <li class="done">UIA 트리 측정 도구(UiaProbe)와 5개 앱 실측</li>
+        <li>변경 이벤트 구독으로 바뀐 부분만 보내기</li>
+        <li>휴대폰 렌더러: 트리를 받아 앱별 규칙으로 배치</li>
+        <li>되돌려 보내는 입력: Invoke · SetValue · 한글 입력</li>
+        <li>다시 그릴 수 없는 창은 창 단위 영상으로 대체</li>
+        <li>안전한 연결: 기기 인증, 종단 간 암호화, 집 밖에서의 접속</li>
+      </ul>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>remote-desk · 개념 검증 단계의 개인 실험 프로젝트</span>
+    <a href="https://github.com/jeiel85/remote-desk">github.com/jeiel85/remote-desk</a>
+  </div>
+</footer>
+
+<script>
+(() => {
+  // 같은 노드가 두 배치 사이를 오갑니다. 좌표는 무대 기준 % [x, y, w, h].
+  const NODES = [
+    { type: "Window", name: "Claude", cls: "frame", p: [], d: [2, 3, 96, 94], m: [33.5, 1.5, 33, 97], r: ["8px", "22px"] },
+    { type: "TitleBar", name: "Claude", cls: "chrome", p: [], d: [2, 3, 96, 7], m: [33.5, 1.5, 33, 7], r: ["8px 8px 0 0", "22px 22px 0 0"] },
+    { type: "Button ×3", name: "최소화 · 최대화 · 닫기", p: ["Invoke"], d: [83, 4, 14, 5], m: [61, 2.6, 4, 4.6], mo: 0, note: "휴대폰에서는 필요 없는 창 제어라 버림" },
+    { type: "List", name: "세션 목록", cls: "container", p: ["Selection"], d: [2, 10, 21, 87], m: [33.5, 8.5, 33, 6.8] },
+    { type: "Button", name: "새 세션", p: ["Invoke"], d: [3.5, 15, 18, 5.5], m: [55, 2.6, 10.5, 4.6] },
+    { type: "ListItem", name: "랜딩 페이지 작업", p: ["SelectionItem"], d: [3.5, 23, 18, 5.5], m: [34.5, 9.6, 10, 4.6] },
+    { type: "ListItem", name: "UIA 측정", p: ["SelectionItem"], d: [3.5, 30, 18, 5.5], m: [45.2, 9.6, 10, 4.6] },
+    { type: "ListItem", name: "버그 수정", p: ["SelectionItem"], d: [3.5, 37, 18, 5.5], m: [55.9, 9.6, 10, 4.6] },
+    { type: "ListItem", name: "릴리스 준비", p: ["SelectionItem"], d: [3.5, 44, 18, 5.5], m: [66.6, 9.6, 10, 4.6], mo: 0 },
+    { type: "Document", name: "대화", cls: "container", p: ["Scroll", "Text"], d: [23, 10, 75, 87], m: [33.5, 15.5, 33, 66] },
+    { type: "Text", name: "사용자", lines: 2, p: ["Text"], d: [60, 14, 35, 9], m: [44, 17.5, 21.5, 9] },
+    { type: "Text", name: "응답", lines: 4, p: ["Text"], d: [26, 26, 58, 20], m: [34.5, 28.5, 31, 27] },
+    { type: "Text", name: "사용자", lines: 1, p: ["Text"], d: [64, 50, 31, 8], m: [46, 58, 19.5, 7.5] },
+    { type: "Edit", name: "프롬프트", p: ["Value", "Text"], d: [26, 72, 69, 11], m: [34.5, 88, 24.5, 8.5], picked: true },
+    { type: "Button", name: "에이전트 선택", p: ["ExpandCollapse"], d: [26, 86, 15, 6.5], m: [34.5, 82, 13, 4.8] },
+    { type: "Button", name: "보내기", p: ["Invoke"], d: [86, 86, 9, 6.5], m: [59.5, 88, 6, 8.5] },
+  ];
+
+  const stage = document.getElementById("stage");
+  const readout = document.getElementById("readout");
+  const caption = document.getElementById("stage-caption");
+  const buttons = document.querySelectorAll(".seg button");
+  const params = new URLSearchParams(location.search);
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (["light", "dark"].includes(params.get("theme"))) document.documentElement.dataset.theme = params.get("theme");
+  const els = [];
+
+  const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+  function show(n) {
+    const pats = n.p.length ? `[${n.p.map((x) => `"${x}"`).join(", ")}]` : "[]";
+    readout.innerHTML = `{ <span class="k">type</span>: <b>"${esc(n.type)}"</b>, <span class="k">name</span>: <b>"${esc(n.name)}"</b>, <span class="k">patterns</span>: ${pats} }` + (n.note ? ` <span>// ${esc(n.note)}</span>` : "");
+  }
+
+  NODES.forEach((n, i) => {
+    const el = document.createElement("div");
+    el.className = "node" + (n.cls ? " " + n.cls : "") + (n.picked ? " picked" : "");
+    el.tabIndex = n.cls === "frame" ? -1 : 0;
+    el.setAttribute("aria-label", `${n.type} ${n.name}`);
+    el.style.setProperty("--delay", `${i * 28}ms`);
+    let inner = `<span class="tag">${esc(n.type)}</span>`;
+    if (n.lines) inner += Array.from({ length: n.lines }, (_, k) => `<span class="line${k === n.lines - 1 ? " s" : ""}"></span>`).join("");
+    else if (n.cls !== "frame") inner += `<span class="nm">${esc(n.name)}</span>`;
+    el.innerHTML = inner;
+    const pick = () => { document.querySelectorAll(".node.picked").forEach((x) => x.classList.remove("picked")); el.classList.add("picked"); show(n); };
+    el.addEventListener("mouseenter", pick);
+    el.addEventListener("focus", pick);
+    stage.appendChild(el);
+    els.push(el);
+  });
+
+  let mode = "desktop";
+  function apply(next) {
+    mode = next;
+    NODES.forEach((n, i) => {
+      const r = next === "mobile" ? n.m : n.d;
+      const s = els[i].style;
+      s.setProperty("--x", r[0]); s.setProperty("--y", r[1]); s.setProperty("--w", r[2]); s.setProperty("--h", r[3]);
+      s.setProperty("--o", next === "mobile" && n.mo === 0 ? 0 : 1);
+      if (n.r) s.setProperty("--r", next === "mobile" ? n.r[1] : n.r[0]);
+    });
+    buttons.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === next)));
+    caption.textContent = next === "mobile"
+      ? "같은 노드를 휴대폰 문법으로 재배치. 창 제어는 버리고, 목록은 칩 줄로"
+      : "Windows가 알려 주는 UI 트리 그대로의 배치";
+  }
+
+  apply(params.get("mode") === "mobile" ? "mobile" : "desktop");
+  show(NODES.find((n) => n.picked));
+
+  let timer = null;
+  const stop = () => { clearInterval(timer); timer = null; };
+  buttons.forEach((b) => b.addEventListener("click", () => { stop(); apply(b.dataset.mode); }));
+  if (!reduce && !params.has("still")) {
+    timer = setInterval(() => apply(mode === "desktop" ? "mobile" : "desktop"), 3800);
+    stage.addEventListener("pointerenter", stop, { once: true });
+    stage.addEventListener("focusin", stop, { once: true });
+  }
+})();
+</script>
+</body>
+</html>
