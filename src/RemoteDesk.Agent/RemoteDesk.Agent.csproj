@@ -6,6 +6,12 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
     <RootNamespace>RemoteDesk.Agent</RootNamespace>
+    <Version>0.1.0</Version>
+    <!-- 릴리스: .NET 런타임 없이 실행되도록 자체 포함 단일 파일로 낸다(휴대폰 화면 파일은 wwwroot 폴더로 옆에 둔다) -->
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
   </PropertyGroup>
 
   <ItemGroup>

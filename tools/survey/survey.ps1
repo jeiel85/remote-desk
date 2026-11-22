@@ -9,7 +9,10 @@
 
 .EXAMPLE
   . .\survey.ps1 -BaseUrl http://127.0.0.1:8790 -Token <토큰>
-  $r = Invoke-Survey -Names '계산기','메모장' -OutDir ..\..\probe-output\survey
+  $r = Invoke-Survey -Names '계산기','메모장' -OutDir ..\..\probe-output\survey -CloseAfter
+
+  -CloseAfter 없이 돌리면 창을 열어 둔 채 휴대폰 화면을 확인할 수 있지만, 여러 앱을 한꺼번에 열면 메모리가 부족해진다.
+  커밋 메모리 여유가 -MinFreeCommitGB(기본 4GB)보다 적으면 다음 앱을 열지 않고 멈춘다.
 #>
 param(
     [string]$BaseUrl = "http://127.0.0.1:8790",
@@ -69,7 +72,7 @@ function Read-SurveyTree([long]$Hwnd) {
 }
 
 function Invoke-Survey {
-    param([string[]]$Names, [string]$OutDir, [int]$WaitSeconds = 15)
+    param([string[]]$Names, [string]$OutDir, [int]$WaitSeconds = 15, [switch]$CloseAfter, [double]$MinFreeCommitGB = 4)
     New-Item -ItemType Directory -Force $OutDir | Out-Null
     $startApps = Get-StartApps
     foreach ($entry in $Names) {
@@ -77,6 +80,12 @@ function Invoke-Survey {
         $name, $appId = $entry -split '\|', 2
         $app = $startApps | Where-Object { $_.Name -eq $name -and (-not $appId -or $_.AppID -eq $appId) } | Select-Object -First 1
         if (-not $app) { [pscustomobject]@{ App = $name; Status = '시작 메뉴에 없음' }; continue }
+        # 앱을 계속 열면 PC 메모리가 바닥난다(실제로 페이징 파일 부족까지 갔다). 여유가 적으면 더 열지 않는다.
+        $freeGB = (Get-CimInstance Win32_OperatingSystem).FreeVirtualMemory / 1MB
+        if ($freeGB -lt $MinFreeCommitGB) {
+            [pscustomobject]@{ App = $name; Status = ("메모리 부족으로 중단 (커밋 여유 {0:N1}GB)" -f $freeGB) }
+            break
+        }
         $before = @(Get-SurveyWindows | ForEach-Object hwnd)
         # 깨진 바로 가기는 Start-Process를 오류 대화상자가 닫힐 때까지 붙잡아 두므로, 실행을 explorer.exe에 맡긴다.
         Start-Process explorer.exe "shell:AppsFolder\$($app.AppID)"
@@ -88,6 +97,7 @@ function Invoke-Survey {
         if (-not $new) { [pscustomobject]@{ App = $name; Status = "새 창이 ${WaitSeconds}초 안에 뜨지 않음" }; continue }
         Start-Sleep 3   # 첫 화면이 다 그려질 때까지
         Measure-SurveyWindow -Name $name -Window ($new | Select-Object -First 1) -AllNew $new -OutDir $OutDir
+        if ($CloseAfter) { Close-SurveyWindows @($new.hwnd); Start-Sleep 2 }
     }
 }
 

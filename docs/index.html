@@ -188,6 +188,14 @@ pre.tree .c { color: #7C8698; }
 .verdict b { color: var(--ink); font-weight: 500; }
 .cell-label { display: none; }
 
+/* 앱 조사 집계 */
+.tally { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 36px; border-top: 1.5px solid var(--ink); }
+.tally-cell { padding: 20px 0 4px; }
+.tally-cell + .tally-cell { padding-left: 22px; border-left: 1px solid var(--rule); }
+.tally-cell b { display: block; font: 700 clamp(40px, 6vw, 64px)/1 var(--sans); letter-spacing: -0.04em; }
+.tally-cell span { display: block; margin-top: 8px; font-size: 14.5px; color: var(--graphite); }
+.panel p b { color: var(--ink); font-weight: 500; }
+
 /* 한계 */
 .limits { margin-top: 40px; display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
 .limit { background: var(--sheet); border: 1px solid var(--rule); border-radius: 12px; padding: 22px 24px; }
@@ -234,14 +242,14 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space
   <a class="brand" href="#top" aria-label="remote-desk 처음으로"><span class="brand-mark" aria-hidden="true"></span>remote-desk</a>
   <nav aria-label="페이지 내 이동">
     <a href="#how" class="hide-sm">동작 방식</a>
-    <a href="#data">실측 결과</a>
+    <a href="#survey">앱 조사</a>
     <a href="https://github.com/jeiel85/remote-desk">GitHub</a>
   </nav>
 </header>
 
 <main id="top">
   <section class="wrap hero">
-    <span class="status">개념 검증 단계 · 2026년 11월</span>
+    <span class="status">시제품 v0.1.0 · 2026년 11월</span>
     <h1>화면을 <span class="strike">보내지</span> 않습니다.<br><span class="redraw"><span class="redraw-box">다시 그립니다.</span></span></h1>
     <p class="lede">
       remote-desk는 집에 있는 PC의 Windows 앱을 휴대폰에서 쓰기 위한 실험입니다.
@@ -249,8 +257,8 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space
       글자는 휴대폰 글꼴로 선명하게 보이고, 휴대폰에서 탭하면 PC에서 그 버튼이 눌립니다.
     </p>
     <div class="ctas">
-      <a class="btn btn-solid" href="https://github.com/jeiel85/remote-desk">GitHub에서 보기</a>
-      <a class="btn" href="#data">5개 앱 실측 결과</a>
+      <a class="btn btn-solid" href="https://github.com/jeiel85/remote-desk/releases/latest">시제품 받기</a>
+      <a class="btn" href="#survey">설치된 앱 조사 결과</a>
     </div>
 
     <div class="stage-shell">
@@ -366,6 +374,30 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space
     </div>
   </section>
 
+  <section class="band" id="survey">
+    <div class="wrap">
+      <p class="eyebrow">설치된 앱 조사</p>
+      <h2>이 PC의 앱 46개를 실행해 읽고, 27개를 휴대폰에 다시 그려 봤습니다.</h2>
+      <p class="intro">게임·관리자 도구·꺼져 있던 메신저처럼 실행 자체가 부담인 앱은 빼고, 실제로 쓰는 앱 위주로 골랐습니다. 메시지 전송·삭제처럼 일이 벌어지는 동작은 누르지 않았습니다.</p>
+      <div class="tally">
+        <div class="tally-cell"><b>14</b><span>✅ 바로 쓸 만함</span></div>
+        <div class="tally-cell"><b>8</b><span>🟡 빠진 것이 있음</span></div>
+        <div class="tally-cell"><b>5</b><span>🔴 핵심이 안 보임</span></div>
+      </div>
+      <div class="versus">
+        <div class="panel">
+          <h3>잘 되는 쪽</h3>
+          <p><b>파일 탐색기 · 터미널 · 메모장</b>은 휴대폰에서 실제 동작까지 검증했습니다. <b>Claude와 Codex</b>는 대화 본문, 아래 입력 막대, 세션 서랍으로 채팅 앱처럼 다시 그려집니다. 계산기, Microsoft Store, To Do, Windows 보안, VS Code, Word도 메뉴와 목록이 깔끔하게 나옵니다.</p>
+        </div>
+        <div class="panel">
+          <h3>안 되는 쪽</h3>
+          <p><b>카카오톡</b>은 요소가 5개뿐입니다(직접 그린 UI). Notepad++의 편집 영역, Notion 캘린더의 달력 격자, 팟플레이어의 아이콘 버튼, 관리자 권한인 작업 관리자는 다시 그릴 재료가 없거나 부족합니다.</p>
+        </div>
+      </div>
+      <p class="meta" style="margin-top:18px"><a href="https://github.com/jeiel85/remote-desk/blob/main/docs/SURVEY.md">앱별 전체 표 보기 →</a></p>
+    </div>
+  </section>
+
   <section class="band" id="limits">
     <div class="wrap">
       <p class="eyebrow">아직 안 되는 것</p>
@@ -398,14 +430,16 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space
   <section class="band" id="roadmap">
     <div class="wrap">
       <p class="eyebrow">진행 상황</p>
-      <h2>지금은 "다시 그릴 재료가 충분한가"를 확인한 단계입니다.</h2>
+      <h2>첫 시제품이 나왔습니다. 탐색기와 터미널은 휴대폰에서 실제로 씁니다.</h2>
       <ul class="road">
         <li class="done">UIA 트리 측정 도구(UiaProbe)와 5개 앱 실측</li>
+        <li class="done">PC 에이전트 + 휴대폰 렌더러 v0.1.0 — 탐색기·터미널 전용 배치, 범용 재배치</li>
+        <li class="done">되돌려 보내는 입력: Invoke · SetValue · 한글 입력, 전면 창 검증</li>
+        <li class="done">설치된 앱 조사와 범용 재배치기 개선</li>
         <li>변경 이벤트 구독으로 바뀐 부분만 보내기</li>
-        <li>휴대폰 렌더러: 트리를 받아 앱별 규칙으로 배치</li>
-        <li>되돌려 보내는 입력: Invoke · SetValue · 한글 입력</li>
+        <li>에이전트 앱(Claude · Codex) 전용 배치</li>
         <li>다시 그릴 수 없는 창은 창 단위 영상으로 대체</li>
-        <li>안전한 연결: 기기 인증, 종단 간 암호화, 집 밖에서의 접속</li>
+        <li>안전한 연결: 암호화, 기기 등록, 집 밖에서의 접속</li>
       </ul>
     </div>
   </section>

@@ -9,3 +9,6 @@ probe-output/
 .claude/
 .vs/
 *.user
+
+# 릴리스 빌드 산출물
+dist/

@@ -3,7 +3,7 @@
 //  - 창 맨 위 띠의 버튼 → 상단 메뉴
 //  - 아래쪽 입력칸 → 하단 입력 막대
 //  - 나머지 → 트리 순서대로 한 줄 흐름
-import { h, flatten, has, rect, textOf, openSheet, closeSheet, sent } from "./ui.js";
+import { h, flatten, has, rect, textOf, clean, openSheet, closeSheet, sent } from "./ui.js";
 
 const PRESS = ["invoke", "toggle", "select", "expand", "default"];
 const ROW_TYPES = new Set(["ListItem", "TreeItem", "DataItem", "MenuItem", "TabItem", "RadioButton", "CheckBox"]);
@@ -17,7 +17,11 @@ const editable = (n) => n.t === "Edit" && !n.s?.ro && !n.s?.dis;
 const editableDoc = (n) => n.t === "Document" && !n.c && has(n, "value") && !n.s?.ro && !n.s?.dis;
 // 크기가 0이고 실제 동작도 없는 잎 노드(앱 내부 메타데이터 등)는 그리지 않는다.
 const isJunk = (n) => !n.c && n.r && n.r[2] === 0 && n.r[3] === 0 && !["invoke", "toggle", "select", "expand"].some((a) => has(n, a));
-const isUnit = (n) => editable(n) || (pressable(n) && (ROW_TYPES.has(n.t) || BUTTON_TYPES.has(n.t) || !n.c));
+// 웹 기반 앱은 클릭 처리기가 붙은 div(창 분할선 등)도 "누를 수 있음"으로 내보낸다.
+// 버튼 역할이 아니면서 이름표도 없는 것은 휴대폰에 그리지 않는다.
+const isClickableDecoration = (n) =>
+  n.t === "Document" || n.n === "Root Web Area" || (!BUTTON_TYPES.has(n.t) && !ROW_TYPES.has(n.t) && !textOf(n));
+const isUnit = (n) => editable(n) || (pressable(n) && (ROW_TYPES.has(n.t) || BUTTON_TYPES.has(n.t) || !n.c) && !isClickableDecoration(n));
 
 function isChrome(n) {
   return n.t === "TitleBar" || CHROME_AIDS.has(n.aid) || n.cls === "WinCaptionButton" || n.cls === "WinCaptionButtonContainer"
@@ -153,7 +157,7 @@ function unitButton(n, ctx) {
 
 function emit(n, out, ctx, inRegion, windowTitle) {
   if (!inRegion(n) || isChrome(n) || isJunk(n)) return;
-  const label = n.n?.trim();
+  const label = clean(n.n);
 
   if (editableDoc(n)) {
     out.push(docEditor(n, ctx));
@@ -180,6 +184,7 @@ function emit(n, out, ctx, inRegion, windowTitle) {
     return;
   }
   if (pressable(n) && (BUTTON_TYPES.has(n.t) || !n.c)) {
+    if (isClickableDecoration(n)) return;
     const b = unitButton(n, ctx);
     b.dataset.kind = "btn";
     out.push(b);

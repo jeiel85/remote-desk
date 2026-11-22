@@ -160,16 +160,37 @@ export const rect = (n) => {
   return { x, y, w, h: hh, r: x + w, b: y + hh, cx: x + w / 2, cy: y + hh / 2 };
 };
 
-/** 요소 자신과 자손의 이름을 이어 붙인 글자. 이름 없는 버튼의 이름표를 찾을 때 쓴다. */
-export function textOf(n, limit = 120) {
-  if (n.n) return n.n;
+// 아이콘 글꼴이 쓰는 사설 영역 문자(예: VS Code codicon)는 휴대폰에서 깨진 네모로 보이므로 지운다.
+export const clean = (s) => (s ?? "").replace(/[-]/g, "").replace(/\s+/g, " ").trim();
+// 'Files.App.Data.Items.WidgetContainerItem'처럼 개발용 타입 이름이 그대로 이름으로 나오는 앱이 있다.
+const looksLikeTypeName = (s) => /^[A-Za-z_]\w*(\.[A-Za-z_]\w*){2,}$/.test(s);
+// 웹 기반 앱은 UIA ClassName에 HTML class가 들어온다. 아이콘 클래스에서 이름을 추론한다.
+const ICON_CLASS = /(?:^|\s)(?:codicon|lucide|icon|fa|bi|mdi|ti|ph)-([a-z0-9-]+)/i;
+// 사람이 읽을 수 없는 자동화 ID(숫자, GUID, 해시)는 이름표로 쓰지 않는다.
+const readableId = (s) => !!s && !/^[\d.\-:]+$/.test(s) && !/^[0-9a-f-]{16,}$/i.test(s) && s.length <= 40;
+const humanize = (s) => s.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[-_]+/g, " ").trim();
+
+function descendantText(n, limit = 120) {
   let s = "";
   (function walk(x) {
     if (s.length > limit) return;
-    if (x !== n && x.n && (x.t === "Text" || x.t === "Hyperlink")) { s += (s ? " " : "") + x.n; return; }
+    const name = clean(x.n);
+    if (x !== n && name && !looksLikeTypeName(name) && (x.t === "Text" || x.t === "Hyperlink")) { s += (s ? " " : "") + name; return; }
     for (const c of x.c ?? []) walk(c);
   })(n);
   return s.trim();
+}
+
+/** 버튼·목록 줄에 붙일 이름표. 이름 → 안쪽 글자 → 아이콘 클래스 → 자동화 ID 순으로 찾는다. 못 찾으면 "". */
+export function textOf(n) {
+  const name = clean(n.n);
+  if (name && !looksLikeTypeName(name)) return name;
+  const inner = descendantText(n);
+  if (inner) return inner;
+  const icon = ICON_CLASS.exec(n.cls ?? "");
+  if (icon) return humanize(icon[1]);
+  if (readableId(n.aid)) return humanize(n.aid);
+  return "";
 }
 
 /** 공용 키 시트: 어떤 앱에서든 키보드로 할 수 있는 일은 여기서 할 수 있다. */

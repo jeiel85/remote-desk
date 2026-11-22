@@ -218,8 +218,9 @@ public sealed class UiaService
             var lines = sb.ToString().Replace("\r\n", "\n").Split('\n').Select(l => l.TrimEnd());
             return string.Join('\n', lines).TrimEnd();
         }
-        catch (COMException)
+        catch (Exception ex) when (ex is COMException or NotImplementedException or InvalidCastException)
         {
+            // 본문 글자는 보조 정보다. Text 패턴을 제대로 구현하지 않은 앱(E_NOTIMPL 등)이 있어도 트리 읽기는 계속한다.
             return null;
         }
     }
@@ -232,7 +233,13 @@ public sealed class UiaService
         // 탐색기 날짜 칸 등에 섞여 오는 방향 제어 문자를 지운다.
         s = s.Replace("‎", "").Replace("‏", "").Replace("‪", "").Replace("‬", "");
         if (s.Length == 0) return;
-        node[key] = s.Length > max ? s[..max] + "…" : s;
+        if (s.Length > max)
+        {
+            // 서로게이트 쌍(이모지 등)을 반으로 자르면 JSON 직렬화가 실패하므로 쌍 경계에서 자른다.
+            int cut = char.IsHighSurrogate(s[max - 1]) ? max - 1 : max;
+            s = s[..cut] + "…";
+        }
+        node[key] = s;
     }
 
     /// <summary>
