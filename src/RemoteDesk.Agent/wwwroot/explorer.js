@@ -1,7 +1,8 @@
 // 파일 탐색기 전용 배치: 탐색기가 내놓는 자동화 ID를 기준으로 휴대폰 파일 앱처럼 다시 그린다.
-import { h, flatten, has, rect, askText, confirmSheet, openSheet, closeSheet, sleep } from "./ui.js";
+import { h, flatten, has, rect, askText, confirmSheet, openSheet, closeSheet, sleep, sent } from "./ui.js";
 
-export const isExplorer = (root) => root.cls === "CabinetWClass";
+// 제어판도 같은 창 클래스(CabinetWClass)를 쓰므로, 파일 목록(UIItemsView)이 있을 때만 탐색기 배치를 쓴다.
+export const isExplorer = (root) => root.cls === "CabinetWClass" && flatten(root).some((n) => n.cls === "UIItemsView");
 
 const CELL = {
   name: "System.ItemNameDisplay",
@@ -129,7 +130,14 @@ export function renderExplorer(root, ctx) {
   requestAnimationFrame(() => { crumbRow.scrollLeft = crumbRow.scrollWidth; });
 
   const searchInput = h("input", { type: "search", placeholder: search?.n?.trim() || "검색", value: search?.v ?? "", enterkeyhint: "search" });
-  const searchForm = search && h("form", { class: "search", onsubmit: (e) => { e.preventDefault(); ctx.act("type", search, { value: searchInput.value, replace: true, submit: true }); searchInput.blur(); } }, searchInput);
+  const searchForm = search && h("form", {
+    class: "search",
+    onsubmit: async (e) => {
+      e.preventDefault();
+      searchInput.blur();
+      if (await ctx.act("type", search, { value: searchInput.value, replace: true, submit: true })) sent(searchInput);
+    },
+  }, searchInput);
 
   const tabRow = tabs.length > 1 && h("div", { class: "chips" },
     tabs.map((t) => h("button", { class: `chip${t.s?.sel ? " on" : ""}`, onclick: () => ctx.act("select", t) }, t.n || "탭")));

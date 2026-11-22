@@ -2,6 +2,7 @@
 import { h, api, AuthError, loadToken, toast, openKeySheet, openSheetTitle } from "./ui.js";
 import { isExplorer, renderExplorer } from "./explorer.js";
 import { renderGeneric } from "./generic.js";
+import { isTerminal, renderTerminal } from "./terminal.js";
 
 const POLL_MS = 1500;
 const app = document.getElementById("app");
@@ -55,15 +56,19 @@ async function showWindowList() {
   app.replaceChildren(bar, h("main", {}, h("p", { class: "empty" }, "창 목록을 읽는 중…")));
   try {
     const wins = await api("/api/windows");
-    const explorer = wins.filter((w) => w.process.toLowerCase() === "explorer");
-    const others = wins.filter((w) => w.process.toLowerCase() !== "explorer");
+    // 전용 배치가 있는 앱: 파일 탐색기(CabinetWClass 중 파일 목록이 있는 창), 터미널
+    const DEDICATED = { explorer: "파일 탐색기", windowsterminal: "터미널" };
+    const dedicated = wins.filter((w) => DEDICATED[w.process.toLowerCase()] && !w.elevated);
+    const others = wins.filter((w) => !dedicated.includes(w));
     const card = (w, supported) => h("button", { class: "win", onclick: () => { location.hash = `#w=${w.hwnd}`; } },
       h("span", { class: "badge", style: `background:${badgeColor(w.process)}`, "aria-hidden": "true" }, (w.process[0] ?? "?").toUpperCase()),
       h("span", { class: "meta" }, h("b", {}, w.title), h("span", {}, w.process + (w.minimized ? " · 최소화됨" : ""))),
-      h("span", { class: `tag ${supported ? "ok" : "exp"}` }, supported ? "휴대폰용" : "실험적"));
+      w.elevated
+        ? h("span", { class: "tag exp", title: "관리자 권한 창은 일반 권한 에이전트가 읽거나 조작할 수 없습니다" }, "관리자 권한")
+        : h("span", { class: `tag ${supported ? "ok" : "exp"}` }, supported ? "휴대폰용" : "실험적"));
     app.replaceChildren(bar, h("main", {},
       h("p", { class: "section-label" }, "휴대폰용 화면"),
-      explorer.length ? explorer.map((w) => card(w, true)) : h("p", { class: "status", style: "text-align:left;margin:0 4px 8px" }, "열린 파일 탐색기 창이 없습니다. PC에서 탐색기를 열고 새로 고침하세요."),
+      dedicated.length ? dedicated.map((w) => card(w, true)) : h("p", { class: "status", style: "text-align:left;margin:0 4px 8px" }, "열린 파일 탐색기·터미널 창이 없습니다. PC에서 열고 새로 고침하세요."),
       others.length > 0 && h("p", { class: "section-label" }, "범용 재배치 (실험적)"),
       others.map((w) => card(w, false))));
   } catch (err) {
@@ -120,6 +125,33 @@ async function poll(first = false) {
   if (seq === pollSeq) pollTimer = setTimeout(() => poll(), POLL_MS);
 }
 
+// ---------- 쓰다 만 글자 지키기 ----------
+// PC 화면이 바뀌면 휴대폰 화면을 통째로 다시 그린다. 사용자가 입력칸에 써 두고 아직 보내지 않은 글자는
+// 다시 그린 뒤 같은 자리(같은 placeholder·name을 가진 칸)에 되돌려 놓는다.
+app.addEventListener("input", (e) => {
+  if (e.target.matches?.("input, textarea")) e.target.dataset.dirty = "1";
+});
+
+const draftKey = (el) => `${el.tagName}|${el.name || ""}|${el.placeholder || ""}|${el.className}`;
+
+function saveDrafts() {
+  const out = new Map();
+  for (const el of app.querySelectorAll("input[data-dirty], textarea[data-dirty]")) out.set(draftKey(el), el.value);
+  return out;
+}
+
+function restoreDrafts(drafts) {
+  if (!drafts.size) return;
+  for (const el of app.querySelectorAll("input, textarea")) {
+    const key = draftKey(el);
+    if (drafts.has(key)) {
+      el.value = drafts.get(key);
+      el.dataset.dirty = "1";
+      drafts.delete(key);
+    }
+  }
+}
+
 /** 동작 직후에는 PC 화면이 바뀌므로 잠깐 뒤에 바로 다시 읽는다. */
 function refreshSoon() {
   setTimeout(() => poll(), 250);
@@ -133,8 +165,11 @@ function render() {
   const root = snapshot.root;
   document.title = `${root.n ?? "창"} · remote-desk`;
   const y = window.scrollY;
-  const view = (isExplorer(root) ? renderExplorer : renderGeneric)(root, ctx);
+  const drafts = saveDrafts();
+  const renderer = isExplorer(root) ? renderExplorer : isTerminal(root) ? renderTerminal : renderGeneric;
+  const view = renderer(root, ctx);
   app.replaceChildren(view.bar, view.main, view.dock ?? "");
+  restoreDrafts(drafts);
   window.scrollTo(0, y);
   if (sheetRefresher && openSheetTitle() === sheetRefresher.title) sheetRefresher.fn(root);
 }

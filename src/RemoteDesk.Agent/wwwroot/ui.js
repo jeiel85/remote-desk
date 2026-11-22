@@ -133,6 +133,15 @@ export function confirmSheet({ title, note, okLabel, danger = false }) {
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * PC로 보낸 입력칸의 "쓰다 만 글자" 표시를 지운다. 다시 그릴 때 이전 글자가 되살아나지 않게 한다.
+ * clear가 true면 칸도 비운다(명령·메시지처럼 보내고 나면 비우는 칸).
+ */
+export function sent(el, clear = false) {
+  if (clear) el.value = "";
+  delete el.dataset.dirty;
+}
+
 /** 트리를 평탄하게 펼치고 부모·깊이를 붙인다. */
 export function flatten(root) {
   const out = [];

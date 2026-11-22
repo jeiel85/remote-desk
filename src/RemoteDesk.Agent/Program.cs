@@ -56,7 +56,16 @@ api.MapGet("/windows", (UiaService uia) => uia.ListWindows());
 
 api.MapGet("/windows/{hwnd:long}/tree", (long hwnd, string? since, UiaService uia) =>
 {
-    var snap = uia.Read(hwnd);
+    Snapshot? snap;
+    try
+    {
+        snap = uia.Read(hwnd);
+    }
+    catch (System.Runtime.InteropServices.COMException ex)
+    {
+        // 막 열린 창이나 응답하지 않는 앱은 UIA가 요소를 내주지 못할 수 있다. 잠시 뒤 다시 읽으면 된다.
+        return Results.Json(new { error = $"창이 아직 응답하지 않습니다. 잠시 뒤 다시 읽습니다. (0x{ex.HResult:X8})" }, statusCode: 503);
+    }
     if (snap is null) return Results.Json(new { error = "창이 닫혔습니다." }, statusCode: 404);
     if (since == snap.Hash) return Results.NoContent();
     return Results.Text(snap.Json, "application/json; charset=utf-8");

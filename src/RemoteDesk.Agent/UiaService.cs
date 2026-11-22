@@ -9,7 +9,7 @@ using Interop.UIAutomationClient;
 
 namespace RemoteDesk.Agent;
 
-public sealed record WindowInfo(long Hwnd, string Title, string Process, bool Minimized);
+public sealed record WindowInfo(long Hwnd, string Title, string Process, bool Minimized, bool Elevated);
 
 public sealed record Snapshot(string Hash, string Json);
 
@@ -24,17 +24,20 @@ public sealed record ActResult(bool Ok, string? Error = null, bool Pending = fal
 public sealed class UiaService
 {
     // 속성 ID (UIAutomationClient.h)
-    const int P_RuntimeId = 30000, P_Bounds = 30001, P_ProcessId = 30002, P_ControlType = 30003,
+    const int P_RuntimeId = 30000, P_Bounds = 30001, P_ControlType = 30003,
         P_LocalizedControlType = 30004, P_Name = 30005, P_HasKeyboardFocus = 30008, P_IsEnabled = 30010,
-        P_AutomationId = 30011, P_ClassName = 30012, P_NativeWindowHandle = 30020, P_IsOffscreen = 30022,
+        P_AutomationId = 30011, P_ClassName = 30012, P_IsOffscreen = 30022,
         P_IsExpandCollapse = 30028, P_IsInvoke = 30031, P_IsScroll = 30034, P_IsSelectionItem = 30036,
-        P_IsToggle = 30041, P_IsValue = 30043, P_ValueValue = 30045, P_ValueIsReadOnly = 30046,
+        P_IsText = 30040, P_IsToggle = 30041, P_IsValue = 30043, P_ValueValue = 30045, P_ValueIsReadOnly = 30046,
         P_VerticalScrollPercent = 30055, P_VerticallyScrollable = 30058, P_ExpandCollapseState = 30070,
         P_SelectionItemIsSelected = 30079, P_ToggleState = 30086, P_IsLegacy = 30090;
 
     // 패턴 ID
     const int PT_Invoke = 10000, PT_Value = 10002, PT_Scroll = 10004, PT_ExpandCollapse = 10005,
-        PT_SelectionItem = 10010, PT_Toggle = 10015, PT_Legacy = 10018;
+        PT_SelectionItem = 10010, PT_Text = 10014, PT_Toggle = 10015, PT_Legacy = 10018;
+
+    // 본문 글자를 Text 패턴으로만 내놓는 요소(터미널·메모장 등)에서 읽어 올 최대 글자 수
+    const int MaxVisibleText = 8000;
 
     static readonly Dictionary<int, string> TypeNames = new()
     {
@@ -58,18 +61,12 @@ public sealed class UiaService
 
     readonly CUIAutomation8 _uia = new();
     readonly object _gate = new();
-    readonly IUIAutomationCacheRequest _topReq;
     readonly IUIAutomationCacheRequest _treeReq;
     readonly Dictionary<long, Dictionary<string, IUIAutomationElement>> _index = new();
     readonly int _ownPid = Environment.ProcessId;
 
     public UiaService()
     {
-        _topReq = _uia.CreateCacheRequest();
-        _topReq.TreeScope = TreeScope.TreeScope_Children;
-        _topReq.AutomationElementMode = AutomationElementMode.AutomationElementMode_None;
-        foreach (var p in new[] { P_ProcessId, P_Name, P_ClassName, P_NativeWindowHandle }) _topReq.AddProperty(p);
-
         _treeReq = _uia.CreateCacheRequest();
         _treeReq.TreeScope = TreeScope.TreeScope_Subtree;
         _treeReq.TreeFilter = _uia.ControlViewCondition;
@@ -79,7 +76,7 @@ public sealed class UiaService
                  {
                      P_RuntimeId, P_Bounds, P_ControlType, P_LocalizedControlType, P_Name, P_HasKeyboardFocus,
                      P_IsEnabled, P_AutomationId, P_ClassName, P_IsOffscreen, P_IsExpandCollapse, P_IsInvoke,
-                     P_IsScroll, P_IsSelectionItem, P_IsToggle, P_IsValue, P_ValueValue, P_ValueIsReadOnly,
+                     P_IsScroll, P_IsSelectionItem, P_IsText, P_IsToggle, P_IsValue, P_ValueValue, P_ValueIsReadOnly,
                      P_VerticalScrollPercent, P_VerticallyScrollable, P_ExpandCollapseState,
                      P_SelectionItemIsSelected, P_ToggleState, P_IsLegacy,
                  })
@@ -90,20 +87,12 @@ public sealed class UiaService
     {
         lock (_gate)
         {
-            var root = _uia.GetRootElementBuildCache(_topReq);
-            var kids = root.GetCachedChildren();
             var result = new List<WindowInfo>();
             var procNames = new Dictionary<int, string>();
-            for (int i = 0; i < (kids?.Length ?? 0); i++)
+            foreach (var (hwnd, title, cls) in Native.TopLevelWindows())
             {
-                var w = kids!.GetElement(i);
-                int pid = w.GetCachedPropertyValue(P_ProcessId) is int p ? p : 0;
-                if (pid == 0 || pid == _ownPid) continue;
-                var title = (w.GetCachedPropertyValue(P_Name) as string)?.Trim() ?? "";
-                var cls = w.GetCachedPropertyValue(P_ClassName) as string ?? "";
-                var hwnd = new IntPtr(w.GetCachedPropertyValue(P_NativeWindowHandle) is int h ? h : 0);
-                if (hwnd == IntPtr.Zero || title.Length == 0 || TopLevelNoise.Contains(cls)) continue;
-                if (!Native.Visible(hwnd) || Native.Cloaked(hwnd)) continue;
+                int pid = Native.ProcessIdOf(hwnd);
+                if (pid == 0 || pid == _ownPid || TopLevelNoise.Contains(cls)) continue;
                 if (!procNames.TryGetValue(pid, out var proc))
                 {
                     try { proc = Process.GetProcessById(pid).ProcessName; }
@@ -111,7 +100,7 @@ public sealed class UiaService
                     procNames[pid] = proc;
                 }
                 if (proc.Equals("TextInputHost", StringComparison.OrdinalIgnoreCase)) continue;
-                result.Add(new WindowInfo(hwnd.ToInt64(), title, proc, Native.Minimized(hwnd)));
+                result.Add(new WindowInfo(hwnd.ToInt64(), title, proc, Native.Minimized(hwnd), Native.IsElevated(pid)));
             }
             return result;
         }
@@ -202,14 +191,37 @@ public sealed class UiaService
         if (state.Count > 0) node["s"] = state;
 
         var kids = e.GetCachedChildren();
-        if (kids is not null && kids.Length > 0)
+        var arr = new JsonArray();
+        for (int i = 0; i < (kids?.Length ?? 0); i++)
+            if (Build(kids!.GetElement(i), ids, depth + 1) is { } child) arr.Add(child);
+        if (arr.Count > 0) node["c"] = arr;
+        // 남은 자식이 없고(스크롤 막대만 있던 경우 포함) Value도 없는 본문(터미널 화면, 일부 편집기)은
+        // 화면에 보이는 범위의 글자를 Text 패턴으로 읽는다.
+        else if (Is(e, P_IsText) && !node.ContainsKey("v") && type is "Text" or "Document" or "Edit" or "Custom" or "Pane")
         {
-            var arr = new JsonArray();
-            for (int i = 0; i < kids.Length; i++)
-                if (Build(kids.GetElement(i), ids, depth + 1) is { } child) arr.Add(child);
-            if (arr.Count > 0) node["c"] = arr;
+            Str(node, "txt", VisibleText(e), MaxVisibleText);
         }
         return node;
+    }
+
+    static string? VisibleText(IUIAutomationElement e)
+    {
+        try
+        {
+            if (e.GetCurrentPattern(PT_Text) is not IUIAutomationTextPattern tp) return null;
+            var ranges = tp.GetVisibleRanges();
+            if (ranges is null || ranges.Length == 0) return null;
+            var sb = new StringBuilder();
+            for (int i = 0; i < ranges.Length && sb.Length < MaxVisibleText; i++)
+                sb.Append(ranges.GetElement(i).GetText(MaxVisibleText - sb.Length));
+            // 터미널은 줄 끝을 공백으로 채우므로 줄마다 오른쪽 공백을 지운다.
+            var lines = sb.ToString().Replace("\r\n", "\n").Split('\n').Select(l => l.TrimEnd());
+            return string.Join('\n', lines).TrimEnd();
+        }
+        catch (COMException)
+        {
+            return null;
+        }
     }
 
     static bool Is(IUIAutomationElement e, int prop) => e.GetCachedPropertyValue(prop) is true;

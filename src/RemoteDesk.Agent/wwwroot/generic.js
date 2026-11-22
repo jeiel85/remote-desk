@@ -3,7 +3,7 @@
 //  - 창 맨 위 띠의 버튼 → 상단 메뉴
 //  - 아래쪽 입력칸 → 하단 입력 막대
 //  - 나머지 → 트리 순서대로 한 줄 흐름
-import { h, flatten, has, rect, textOf, openSheet, closeSheet } from "./ui.js";
+import { h, flatten, has, rect, textOf, openSheet, closeSheet, sent } from "./ui.js";
 
 const PRESS = ["invoke", "toggle", "select", "expand", "default"];
 const ROW_TYPES = new Set(["ListItem", "TreeItem", "DataItem", "MenuItem", "TabItem", "RadioButton", "CheckBox"]);
@@ -13,11 +13,16 @@ const CHROME_AIDS = new Set(["Minimize-Restore", "Maximize-Restore", "Close"]);
 
 const pressable = (n) => PRESS.some((a) => has(n, a));
 const editable = (n) => n.t === "Edit" && !n.s?.ro && !n.s?.dis;
+// 메모장 본문처럼 자식 없이 Value로 편집되는 문서. 웹 문서(Document)는 자식이 많으므로 해당하지 않는다.
+const editableDoc = (n) => n.t === "Document" && !n.c && has(n, "value") && !n.s?.ro && !n.s?.dis;
+// 크기가 0이고 실제 동작도 없는 잎 노드(앱 내부 메타데이터 등)는 그리지 않는다.
+const isJunk = (n) => !n.c && n.r && n.r[2] === 0 && n.r[3] === 0 && !["invoke", "toggle", "select", "expand"].some((a) => has(n, a));
 const isUnit = (n) => editable(n) || (pressable(n) && (ROW_TYPES.has(n.t) || BUTTON_TYPES.has(n.t) || !n.c));
 
 function isChrome(n) {
   return n.t === "TitleBar" || CHROME_AIDS.has(n.aid) || n.cls === "WinCaptionButton" || n.cls === "WinCaptionButtonContainer"
-    || n.cls === "Intermediate D3D Window" || (n.t === "MenuBar" && n.parent?.t === "TitleBar");
+    || n.cls === "Intermediate D3D Window" || n.aid === "SystemMenuBar"
+    || (n.t === "MenuBar" && (n.parent?.t === "TitleBar" || n.n === "시스템" || n.n === "System"));
 }
 
 function countUnits(n) {
@@ -102,6 +107,8 @@ export function renderGeneric(root, ctx) {
 
   const body = stream(root, (r) => r === undefined);
   const main = h("main", {}, body.length ? body : h("div", { class: "empty" }, h("b", {}, "다시 그릴 내용이 없습니다"), "이 창은 UI 정보를 거의 내놓지 않습니다."));
+  // 조사·디버깅용: 어떤 영역으로 나눴는지 남긴다.
+  main.dataset.layout = JSON.stringify({ left: !!left, right: !!right, top: topUnits.length, composer: !!composerNode });
 
   let dock;
   if (composerNode) {
@@ -111,7 +118,7 @@ export function renderGeneric(root, ctx) {
         composerTools.length > 0 && h("div", { class: "chips" }, composerTools.map((n) => unitButton(n, ctx))),
         h("form", {
           class: "field", style: "margin:0",
-          onsubmit: async (e) => { e.preventDefault(); if (!ta.value.trim()) return; if (await ctx.act("type", composerNode, { value: ta.value, replace: true, submit: true })) ta.value = ""; },
+          onsubmit: async (e) => { e.preventDefault(); if (!ta.value.trim()) return; if (await ctx.act("type", composerNode, { value: ta.value, replace: true, submit: true })) sent(ta, true); },
         }, ta, h("button", { class: "btn", type: "submit" }, "보내기"),
         h("button", { class: "btn ghost", type: "button", "aria-label": "키 보내기", onclick: ctx.keys }, "⌨"))));
   } else {
@@ -120,6 +127,18 @@ export function renderGeneric(root, ctx) {
       h("button", { class: "dock-btn", onclick: ctx.keys }, h("b", {}, "⌨"), "키"));
   }
   return { bar, main, dock };
+}
+
+/** 메모장 같은 문서 본문: 휴대폰에서 고쳐 쓴 뒤 PC에 반영하고, 저장은 Ctrl+S로 한다. */
+function docEditor(n, ctx) {
+  const ta = h("textarea", { class: "doc", rows: 12, spellcheck: "false" });
+  ta.value = n.v ?? n.txt ?? "";
+  return h("div", { class: "doc-editor" },
+    n.n && h("p", { class: "group-cap" }, n.n),
+    ta,
+    h("div", { class: "field", style: "margin-top:8px" },
+      h("button", { class: "btn", style: "flex:1", onclick: () => ctx.act("type", n, { value: ta.value, replace: true }).then((ok) => { if (ok) { sent(ta); ctx.toast("PC 문서에 반영했습니다"); } }) }, "PC에 반영"),
+      h("button", { class: "btn ghost", style: "flex:1", onclick: () => ctx.act("key", n, { value: "Ctrl+S" }).then((ok) => ok && ctx.toast("저장(Ctrl+S)을 보냈습니다")) }, "저장 Ctrl+S")));
 }
 
 function unitButton(n, ctx) {
@@ -133,12 +152,20 @@ function unitButton(n, ctx) {
 }
 
 function emit(n, out, ctx, inRegion, windowTitle) {
-  if (!inRegion(n) || isChrome(n)) return;
+  if (!inRegion(n) || isChrome(n) || isJunk(n)) return;
   const label = n.n?.trim();
 
+  if (editableDoc(n)) {
+    out.push(docEditor(n, ctx));
+    return;
+  }
+  if (n.txt && !n.c) {
+    out.push(h("pre", { class: "screen-text" }, n.txt));
+    return;
+  }
   if (editable(n)) {
     const input = h("input", { type: "text", value: n.v ?? "", placeholder: label || "입력", autocomplete: "off" });
-    out.push(h("form", { class: "field", onsubmit: (e) => { e.preventDefault(); ctx.act("type", n, { value: input.value, replace: true, submit: true }); } },
+    out.push(h("form", { class: "field", onsubmit: async (e) => { e.preventDefault(); if (await ctx.act("type", n, { value: input.value, replace: true, submit: true })) sent(input); } },
       input, h("button", { class: "btn", type: "submit" }, "입력")));
     return;
   }

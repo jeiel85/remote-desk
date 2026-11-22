@@ -37,6 +37,67 @@ static class Native
     [StructLayout(LayoutKind.Sequential)]
     struct KEYBDINPUT { public ushort wVk, wScan; public uint dwFlags, time; public IntPtr dwExtraInfo; }
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetTokenInformation(IntPtr token, int cls, out int info, int len, out int ret);
+    const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000, TOKEN_QUERY = 0x0008;
+    const int TokenElevation = 20;
+
+    delegate bool EnumWindowsProc(IntPtr h, IntPtr l);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowsProc cb, IntPtr l);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] static extern IntPtr GetWindowLongPtr(IntPtr h, int index);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
+    const uint GW_OWNER = 4;
+    const int GWL_EXSTYLE = -20;
+    const long WS_EX_TOOLWINDOW = 0x80;
+
+    /// <summary>
+    /// Alt+Tab에 나오는 것과 같은 기준의 최상위 창 목록. UIA의 데스크톱 자식 목록은 관리자 권한 창을 빠뜨리므로 Win32로 만든다.
+    /// </summary>
+    public static List<(IntPtr Hwnd, string Title, string Class)> TopLevelWindows()
+    {
+        var list = new List<(IntPtr, string, string)>();
+        EnumWindows((h, _) =>
+        {
+            if (!IsWindowVisible(h) || Cloaked(h) || GetWindow(h, GW_OWNER) != IntPtr.Zero) return true;
+            if ((GetWindowLongPtr(h, GWL_EXSTYLE).ToInt64() & WS_EX_TOOLWINDOW) != 0) return true;
+            var title = WindowText(h);
+            if (title.Length == 0) return true;
+            var cls = new System.Text.StringBuilder(256);
+            GetClassName(h, cls, cls.Capacity);
+            list.Add((h, title, cls.ToString()));
+            return true;
+        }, IntPtr.Zero);
+        return list;
+    }
+
+    public static string WindowText(IntPtr h)
+    {
+        var sb = new System.Text.StringBuilder(512);
+        GetWindowText(h, sb, sb.Capacity);
+        return sb.ToString().Trim();
+    }
+
+    /// <summary>
+    /// 그 프로세스가 관리자 권한으로 실행 중인지. 일반 권한 에이전트는 이런 창을 읽거나 조작할 수 없다(UIPI).
+    /// 토큰을 열 수 없으면 더 높은 권한으로 도는 것으로 본다.
+    /// </summary>
+    public static bool IsElevated(int pid)
+    {
+        var proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+        if (proc == IntPtr.Zero) return true;
+        try
+        {
+            if (!OpenProcessToken(proc, TOKEN_QUERY, out var token)) return true;
+            try { return GetTokenInformation(token, TokenElevation, out var elevated, sizeof(int), out _) && elevated != 0; }
+            finally { CloseHandle(token); }
+        }
+        finally { CloseHandle(proc); }
+    }
+
     public static bool Exists(IntPtr h) => IsWindow(h);
     public static bool Minimized(IntPtr h) => IsIconic(h);
     public static bool Visible(IntPtr h) => IsWindowVisible(h);
