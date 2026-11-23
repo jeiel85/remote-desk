@@ -1,6 +1,6 @@
 // Windows 터미널 전용 배치: 화면에 보이는 콘솔 글자를 그대로 보여 주고, 아래 입력 막대로 명령을 보낸다.
 // 터미널 본문(TermControl)은 Value가 없어서 글자는 키 입력으로 들어간다(에이전트가 전면 창을 확인하며 보낸다).
-import { h, flatten, sent } from "./ui.js";
+import { h, flatten, submitDraft } from "./ui.js";
 
 export const isTerminal = (root) => flatten(root).some((n) => n.cls === "TermControl");
 
@@ -27,9 +27,9 @@ export function renderTerminal(root, ctx) {
         h("button", { onclick: () => send(chord) }, label))),
     h("form", {
       class: "field", style: "margin:0",
-      onsubmit: async (e) => {
+      onsubmit: (e) => {
         e.preventDefault();
-        if (await ctx.act("type", term, { value: input.value, submit: true }, { quiet: true })) sent(input, true);
+        submitDraft(input, ".dock input[type=text]", (text) => ctx.act("type", term, { value: text, submit: true }, { quiet: true }));
       },
     }, input, h("button", { class: "btn", type: "submit" }, "보내기"), h("button", { class: "btn ghost", type: "button", "aria-label": "키 보내기", onclick: ctx.keys }, "⌨")));
 

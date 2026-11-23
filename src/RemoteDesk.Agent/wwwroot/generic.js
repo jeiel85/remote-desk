@@ -3,7 +3,7 @@
 //  - 창 맨 위 띠의 버튼 → 상단 메뉴
 //  - 아래쪽 입력칸 → 하단 입력 막대
 //  - 나머지 → 트리 순서대로 한 줄 흐름
-import { h, flatten, has, rect, textOf, clean, openSheet, closeSheet, sent } from "./ui.js";
+import { h, flatten, has, rect, textOf, clean, openSheet, closeSheet, sent, submitDraft } from "./ui.js";
 
 const PRESS = ["invoke", "toggle", "select", "expand", "default"];
 const ROW_TYPES = new Set(["ListItem", "TreeItem", "DataItem", "MenuItem", "TabItem", "RadioButton", "CheckBox"]);
@@ -122,7 +122,7 @@ export function renderGeneric(root, ctx) {
         composerTools.length > 0 && h("div", { class: "chips" }, composerTools.map((n) => unitButton(n, ctx))),
         h("form", {
           class: "field", style: "margin:0",
-          onsubmit: async (e) => { e.preventDefault(); if (!ta.value.trim()) return; if (await ctx.act("type", composerNode, { value: ta.value, replace: true, submit: true })) sent(ta, true); },
+          onsubmit: (e) => { e.preventDefault(); submitDraft(ta, ".dock textarea", (text) => ctx.act("type", composerNode, { value: text, replace: true, submit: true })); },
         }, ta, h("button", { class: "btn", type: "submit" }, "보내기"),
         h("button", { class: "btn ghost", type: "button", "aria-label": "키 보내기", onclick: ctx.keys }, "⌨"))));
   } else {

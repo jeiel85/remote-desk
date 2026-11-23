@@ -249,7 +249,7 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space
 
 <main id="top">
   <section class="wrap hero">
-    <span class="status">시제품 v0.1.0 · 2026년 11월</span>
+    <span class="status">시제품 v0.2.0 · 2026년 11월</span>
     <h1>화면을 <span class="strike">보내지</span> 않습니다.<br><span class="redraw"><span class="redraw-box">다시 그립니다.</span></span></h1>
     <p class="lede">
       remote-desk는 집에 있는 PC의 Windows 앱을 휴대폰에서 쓰기 위한 실험입니다.
@@ -387,7 +387,7 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space
       <div class="versus">
         <div class="panel">
           <h3>잘 되는 쪽</h3>
-          <p><b>파일 탐색기 · 터미널 · 메모장</b>은 휴대폰에서 실제 동작까지 검증했습니다. <b>Claude와 Codex</b>는 대화 본문, 아래 입력 막대, 세션 서랍으로 채팅 앱처럼 다시 그려집니다. 계산기, Microsoft Store, To Do, Windows 보안, VS Code, Word도 메뉴와 목록이 깔끔하게 나옵니다.</p>
+          <p><b>파일 탐색기 · 터미널 · 메모장</b>은 휴대폰에서 실제 동작까지 검증했습니다. <b>Claude와 Codex</b>는 v0.2.0부터 전용 채팅 배치로, 사용자·응답 말풍선과 세션 서랍, 입력 막대가 생기고 메시지를 보낼 때 PC 화면을 앞으로 가져오지 않습니다. 계산기, Microsoft Store, To Do, Windows 보안, VS Code, Word도 메뉴와 목록이 깔끔하게 나옵니다.</p>
         </div>
         <div class="panel">
           <h3>안 되는 쪽</h3>
@@ -430,14 +430,14 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space
   <section class="band" id="roadmap">
     <div class="wrap">
       <p class="eyebrow">진행 상황</p>
-      <h2>첫 시제품이 나왔습니다. 탐색기와 터미널은 휴대폰에서 실제로 씁니다.</h2>
+      <h2>Claude·Codex, 탐색기, 터미널은 휴대폰에서 실제로 씁니다.</h2>
       <ul class="road">
         <li class="done">UIA 트리 측정 도구(UiaProbe)와 5개 앱 실측</li>
         <li class="done">PC 에이전트 + 휴대폰 렌더러 v0.1.0 — 탐색기·터미널 전용 배치, 범용 재배치</li>
         <li class="done">되돌려 보내는 입력: Invoke · SetValue · 한글 입력, 전면 창 검증</li>
         <li class="done">설치된 앱 조사와 범용 재배치기 개선</li>
+        <li class="done">에이전트 앱(Claude · Codex) 채팅 배치 — 말풍선, 세션 서랍, PC 화면을 건드리지 않는 보내기 (v0.2.0)</li>
         <li>변경 이벤트 구독으로 바뀐 부분만 보내기</li>
-        <li>에이전트 앱(Claude · Codex) 전용 배치</li>
         <li>다시 그릴 수 없는 창은 창 단위 영상으로 대체</li>
         <li>안전한 연결: 암호화, 기기 등록, 집 밖에서의 접속</li>
       </ul>

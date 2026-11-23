@@ -142,6 +142,26 @@ export function sent(el, clear = false) {
   delete el.dataset.dirty;
 }
 
+/**
+ * 입력칸의 글을 보낸다. 보내는 동안 화면이 다시 그려질 수 있으므로(그러면 입력칸이 새로 만들어진다)
+ * 먼저 칸을 비우고, 보내기에 실패했을 때만 그때 화면에 있는 같은 칸(selector)에 글을 되돌린다.
+ * 이렇게 해야 보낸 글이 입력칸에 남아 두 번 보내지는 일이 없다.
+ */
+export async function submitDraft(el, selector, send) {
+  const text = el.value;
+  if (!text.trim()) return false;
+  sent(el, true);
+  const ok = await send(text);
+  if (!ok) {
+    const cur = document.querySelector(selector) ?? el;
+    if (!cur.value) {
+      cur.value = text;
+      cur.dataset.dirty = "1";
+    }
+  }
+  return ok;
+}
+
 /** 트리를 평탄하게 펼치고 부모·깊이를 붙인다. */
 export function flatten(root) {
   const out = [];

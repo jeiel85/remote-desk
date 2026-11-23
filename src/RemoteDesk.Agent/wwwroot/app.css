@@ -127,6 +127,33 @@ main { padding: 8px 12px calc(96px + env(safe-area-inset-bottom)); }
   font: 15px/1.6 var(--sans); resize: vertical;
 }
 
+/* ---------- 채팅(에이전트 앱) ---------- */
+main.chat { padding-top: 12px; }
+.turn { margin: 0 0 18px; display: flex; flex-direction: column; }
+.turn .bubble { font-size: 15.5px; line-height: 1.65; overflow-wrap: anywhere; }
+.turn .bubble p { margin: 0 0 10px; white-space: pre-wrap; }
+.turn .bubble p:last-child { margin-bottom: 0; }
+.turn .bubble ul { margin: 4px 0 10px; padding-left: 20px; }
+.turn .bubble li { margin: 3px 0; }
+.turn.user { align-items: flex-end; }
+.turn.user .bubble { max-width: 86%; padding: 10px 14px; border-radius: 18px 18px 4px 18px; background: var(--trace); color: #fff; }
+.turn.assistant .bubble { padding: 2px 2px; }
+.turn.info .bubble { font-size: 12.5px; color: var(--graphite); text-align: center; }
+.turn.info .chip.attach { font-size: 12px; min-height: 30px; padding: 4px 10px; align-self: center; }
+.chip.attach { margin: 4px 0 10px; white-space: normal; text-align: left; max-width: 100%; }
+.turn.user .chip.attach { background: rgba(255, 255, 255, .15); color: #fff; border-color: rgba(255, 255, 255, .3); }
+.activity { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+.act-line {
+  text-align: left; border: 0; background: var(--sheet); color: var(--graphite); border-radius: 8px;
+  padding: 6px 10px; font: 12.5px/1.45 var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.turn-foot { display: flex; gap: 6px; align-items: center; margin-top: 6px; font-size: 12px; color: var(--graphite); }
+.turn.user .turn-foot { justify-content: flex-end; }
+.mini { border: 1px solid var(--rule); background: var(--card); border-radius: 8px; padding: 4px 9px; font-size: 12px; }
+.popup { position: sticky; bottom: calc(150px + env(safe-area-inset-bottom)); margin-top: 8px; padding: 12px; border-radius: 14px; background: var(--sheet); border: 1px solid var(--trace); box-shadow: 0 8px 30px rgba(0, 0, 0, .25); }
+.section-row .t1 { font-weight: 700; }
+.dock textarea { flex: 1; min-width: 0; min-height: 46px; padding: 11px 14px; border-radius: 12px; border: 1px solid var(--rule); background: var(--card); resize: none; }
+
 /* ---------- 터미널 ---------- */
 .term { margin: 0 -12px; padding: 10px 12px 16px; min-height: 60vh; background: #0B0F17; color: #D9DEE7; font: 12.5px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .quick { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 8px; scrollbar-width: none; }

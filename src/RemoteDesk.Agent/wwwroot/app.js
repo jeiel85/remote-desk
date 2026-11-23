@@ -3,6 +3,7 @@ import { h, api, AuthError, loadToken, toast, openKeySheet, openSheetTitle } fro
 import { isExplorer, renderExplorer } from "./explorer.js";
 import { renderGeneric } from "./generic.js";
 import { isTerminal, renderTerminal } from "./terminal.js";
+import { isChat, renderChat } from "./chat.js";
 
 const POLL_MS = 1500;
 const app = document.getElementById("app");
@@ -13,6 +14,7 @@ let pollTimer = 0;
 let pollSeq = 0;
 let liveDot = null;
 let sheetRefresher = null; // 열린 서랍이 새 트리로 다시 그려지도록 등록한 함수
+let renderedHwnd = null;   // 마지막으로 그린 창(처음 그리는지 판단용)
 
 if (!loadToken()) {
   showNoToken();
@@ -56,8 +58,8 @@ async function showWindowList() {
   app.replaceChildren(bar, h("main", {}, h("p", { class: "empty" }, "창 목록을 읽는 중…")));
   try {
     const wins = await api("/api/windows");
-    // 전용 배치가 있는 앱: 파일 탐색기(CabinetWClass 중 파일 목록이 있는 창), 터미널
-    const DEDICATED = { explorer: "파일 탐색기", windowsterminal: "터미널" };
+    // 전용 배치가 있는 앱: 파일 탐색기(CabinetWClass 중 파일 목록이 있는 창), 터미널, Claude·Codex(채팅 배치)
+    const DEDICATED = { explorer: "파일 탐색기", windowsterminal: "터미널", claude: "Claude", chatgpt: "Codex" };
     const dedicated = wins.filter((w) => DEDICATED[w.process.toLowerCase()] && !w.elevated);
     const others = wins.filter((w) => !dedicated.includes(w));
     const card = (w, supported) => h("button", { class: "win", onclick: () => { location.hash = `#w=${w.hwnd}`; } },
@@ -166,11 +168,13 @@ function render() {
   document.title = `${root.n ?? "창"} · remote-desk`;
   const y = window.scrollY;
   const drafts = saveDrafts();
-  const renderer = isExplorer(root) ? renderExplorer : isTerminal(root) ? renderTerminal : renderGeneric;
+  const renderer = isExplorer(root) ? renderExplorer : isTerminal(root) ? renderTerminal : isChat(root) ? renderChat : renderGeneric;
+  ctx.firstRender = renderedHwnd !== current.hwnd;
+  renderedHwnd = current.hwnd;
   const view = renderer(root, ctx);
   app.replaceChildren(view.bar, view.main, view.dock ?? "");
   restoreDrafts(drafts);
-  window.scrollTo(0, y);
+  if (!ctx.firstRender) window.scrollTo(0, y);
   if (sheetRefresher && openSheetTitle() === sheetRefresher.title) sheetRefresher.fn(root);
 }
 
@@ -185,7 +189,7 @@ const ctx = {
       extra, liveDot);
   },
   /** 동작을 PC로 보낸다. 성공하면 true. */
-  async act(action, node, extra = {}, { quiet = false } = {}) {
+  async act(action, node, extra = {}, { quiet = false, silentError = false } = {}) {
     if (!current) return false;
     try {
       const res = await api(`/api/windows/${current.hwnd}/act`, { method: "POST", body: { action, id: node?.id ?? null, ...extra } });
@@ -195,7 +199,7 @@ const ctx = {
       return true;
     } catch (err) {
       if (handleError(err)) return false;
-      toast(err.message, true);
+      if (!silentError) toast(err.message, true);
       refreshSoon();
       return false;
     }
