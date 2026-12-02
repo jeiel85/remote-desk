@@ -15,9 +15,11 @@ let pollSeq = 0;
 let liveDot = null;
 let sheetRefresher = null; // 열린 서랍이 새 트리로 다시 그려지도록 등록한 함수
 let renderedHwnd = null;   // 마지막으로 그린 창(처음 그리는지 판단용)
+let truncatedNotice = null; // 요소가 너무 많아 잘렸다고 이미 알린 창
 
-if (!loadToken()) {
-  showNoToken();
+const access = await loadToken();
+if (!access.ok) {
+  showNoToken(access.error);
 } else {
   window.addEventListener("hashchange", route);
   route();
@@ -25,21 +27,30 @@ if (!loadToken()) {
 
 function route() {
   stopPolling();
+  const leaving = current?.hwnd;
+  if (leaving && location.hash !== `#w=${leaving}`) releaseWindow(leaving);
   const m = /^#w=(\d+)$/.exec(location.hash);
   if (m) openWindow(Number(m[1]));
   else showWindowList();
 }
 
+/** 창에서 나갈 때 에이전트가 복원했던 최소화 창을 PC에서 다시 최소화하게 한다(실패해도 화면 흐름은 막지 않는다). */
+function releaseWindow(hwnd, keepalive = false) {
+  api(`/api/windows/${hwnd}/release`, { method: "POST", keepalive }).catch((err) => console.warn("창 되돌리기 실패", err));
+}
+
+window.addEventListener("pagehide", () => { if (current?.hwnd) releaseWindow(current.hwnd, true); });
+
 function showNoToken(message) {
   app.replaceChildren(h("div", { class: "empty", style: "padding-top:20vh" },
     h("b", {}, "PC 에이전트의 주소로 열어 주세요"),
-    message ?? "PC에서 remote-desk 에이전트를 실행하면 나오는 주소(또는 QR)에 접근 토큰이 들어 있습니다."));
+    message ?? "PC에서 remote-desk 에이전트를 실행하면 나오는 주소(또는 QR)로 여세요. 주소에 든 연결 코드는 한 번만 쓸 수 있습니다."));
 }
 
 function handleError(err) {
   if (err instanceof AuthError) {
     stopPolling();
-    showNoToken("접근 토큰이 맞지 않습니다. 에이전트를 다시 실행했다면 새 주소로 여세요.");
+    showNoToken("접근 토큰이 맞지 않습니다. 에이전트를 다시 실행했다면 PC 에이전트 창에 나온 새 주소(QR)로 여세요.");
     return true;
   }
   return false;
@@ -109,7 +120,11 @@ async function poll(first = false) {
     liveDot?.classList.remove("err");
     liveDot?.classList.add("on");
     if (data) {
-      if (data.restored) toast("최소화된 창을 PC에서 복원했습니다");
+      if (data.restored) toast("최소화된 창을 PC에서 복원했습니다. 이 창에서 나가면 다시 최소화합니다");
+      else if (data.truncated && truncatedNotice !== hwnd) {
+        truncatedNotice = hwnd;
+        toast(`요소가 너무 많아 앞쪽 ${data.nodes}개만 보여 줍니다`);
+      }
       snapshot = data;
       render();
     }
@@ -208,6 +223,11 @@ const ctx = {
     openKeySheet(async (chord) => { if (await ctx.act("key", null, { value: chord }, { quiet: true })) toast(`${chord} 보냄`); });
   },
   scrollTop() { window.scrollTo({ top: 0 }); },
+  /** 지금 창의 트리를 바로 다시 읽어 root를 돌려준다(화면은 다시 그리지 않는다). */
+  async readTree() {
+    if (!current) return null;
+    return (await api(`/api/windows/${current.hwnd}/tree`))?.root ?? null;
+  },
   /** 제목이 title인 시트가 열려 있는 동안, 새 트리가 오면 fn(root)으로 다시 그린다. */
   keepSheetFresh(title, fn) { sheetRefresher = { title, fn }; },
 };

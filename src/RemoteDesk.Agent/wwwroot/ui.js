@@ -5,23 +5,45 @@ export class AuthError extends Error {}
 const TOKEN_KEY = "remote-desk-token";
 let token = null;
 
-export function loadToken() {
+/**
+ * 접근 토큰을 준비한다. 주소에 연결 코드(?c=)가 있으면 에이전트에 내고 접근 토큰으로 바꾼다.
+ * 연결 코드는 한 번만 쓸 수 있으므로 주소 표시줄에서 바로 지운다(방문 기록에 남아도 다시 쓸 수 없다).
+ * 반환: { ok, error } — ok가 false면 error에 사용자에게 보여 줄 이유가 들어 있을 수 있다.
+ */
+export async function loadToken() {
   const url = new URL(location.href);
-  const fromUrl = url.searchParams.get("t");
-  if (fromUrl) {
-    token = fromUrl;
-    try { localStorage.setItem(TOKEN_KEY, fromUrl); } catch { /* 저장소를 못 쓰면 이번 방문 동안만 쓴다 */ }
-    url.searchParams.delete("t");
-    history.replaceState(null, "", url.pathname + url.search + url.hash);
-  } else {
-    try { token = localStorage.getItem(TOKEN_KEY); } catch { token = null; }
+  const code = url.searchParams.get("c");
+  let stored = null;
+  try { stored = localStorage.getItem(TOKEN_KEY); } catch { stored = null; }
+  if (!code) {
+    token = stored;
+    return { ok: !!token };
   }
-  return !!token;
+  url.searchParams.delete("c");
+  history.replaceState(null, "", url.pathname + url.search + url.hash);
+  let res;
+  try {
+    res = await fetch("/pair", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }) });
+  } catch (err) {
+    token = stored;
+    return { ok: !!token, error: `PC 에이전트에 연결하지 못했습니다. (${err.message})` };
+  }
+  const data = await res.json().catch(() => null);
+  if (res.ok && data?.token) {
+    token = data.token;
+    try { localStorage.setItem(TOKEN_KEY, token); } catch { /* 저장소를 못 쓰면 이번 방문 동안만 쓴다 */ }
+    return { ok: true };
+  }
+  // 이미 쓴 연결 코드(예전 QR을 다시 찍은 경우)라도 이 휴대폰에 맞는 토큰이 남아 있으면 그대로 쓴다.
+  // 토큰이 맞지 않으면 첫 API 호출이 401을 받아 다시 연결하라고 안내한다.
+  token = stored;
+  return { ok: !!token, error: data?.error ?? `연결 코드를 확인하지 못했습니다 (${res.status}).` };
 }
 
-export async function api(path, { method = "GET", body } = {}) {
+export async function api(path, { method = "GET", body, keepalive = false } = {}) {
   const res = await fetch(path, {
     method,
+    keepalive,
     headers: { Authorization: `Bearer ${token}`, ...(body ? { "Content-Type": "application/json" } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });

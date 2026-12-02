@@ -39,6 +39,11 @@ public sealed class UiaService
     // 본문 글자를 Text 패턴으로만 내놓는 요소(터미널·메모장 등)에서 읽어 올 최대 글자 수
     const int MaxVisibleText = 8000;
 
+    // 휴대폰으로 보낼 요소 수 상한. 측정한 큰 창(모아 785개, Notion 캘린더 1,048개)보다 넉넉하게 잡되,
+    // 이보다 큰 창은 앞쪽(문서 순서)만 보내 JSON 크기와 휴대폰 렌더링 부하를 묶어 둔다.
+    // UIA에서 트리를 가져오는 시간 자체는 줄지 않는다(캐시 요청 한 번으로 전체를 받기 때문).
+    public const int MaxNodes = 2500;
+
     static readonly Dictionary<int, string> TypeNames = new()
     {
         [50000] = "Button", [50001] = "Calendar", [50002] = "CheckBox", [50003] = "ComboBox", [50004] = "Edit",
@@ -64,6 +69,8 @@ public sealed class UiaService
     readonly IUIAutomationCacheRequest _treeReq;
     readonly Dictionary<long, Dictionary<string, IUIAutomationElement>> _index = new();
     readonly int _ownPid = Environment.ProcessId;
+    // 에이전트가 읽으려고 최소화를 풀어 준 창. 휴대폰이 그 창에서 나가면 다시 최소화한다.
+    readonly HashSet<long> _restoredByAgent = new();
 
     public UiaService()
     {
@@ -112,31 +119,52 @@ public sealed class UiaService
         lock (_gate)
         {
             var h = new IntPtr(hwnd);
-            if (!Native.Exists(h)) { _index.Remove(hwnd); return null; }
+            if (!Native.Exists(h)) { _index.Remove(hwnd); _restoredByAgent.Remove(hwnd); return null; }
             bool restored = false;
             if (Native.Minimized(h))
             {
                 Native.RestoreWithoutActivating(h);
                 Thread.Sleep(500);
                 restored = true;
+                _restoredByAgent.Add(hwnd);
             }
             var el = _uia.ElementFromHandleBuildCache(h, _treeReq);
             var ids = new Dictionary<string, IUIAutomationElement>();
-            var root = Build(el, ids, 0) ?? new JsonObject { ["t"] = "Window" };
+            var budget = new NodeBudget(MaxNodes);
+            var root = Build(el, ids, 0, budget) ?? new JsonObject { ["t"] = "Window" };
             _index[hwnd] = ids;
             var rootJson = root.ToJsonString(JsonOpts);
             var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(rootJson)))[..16];
-            var json = $"{{\"hwnd\":{hwnd},\"hash\":\"{hash}\",\"restored\":{(restored ? "true" : "false")},\"root\":{rootJson}}}";
+            var json = $"{{\"hwnd\":{hwnd},\"hash\":\"{hash}\",\"restored\":{Bool(restored)},\"truncated\":{Bool(budget.Truncated)},\"nodes\":{budget.Used},\"root\":{rootJson}}}";
             return new Snapshot(hash, json);
         }
     }
 
-    JsonObject? Build(IUIAutomationElement e, Dictionary<string, IUIAutomationElement> ids, int depth)
+    static string Bool(bool b) => b ? "true" : "false";
+
+    /// <summary>한 번 읽을 때 만들 수 있는 노드 수. 다 쓰면 나머지는 버리고 잘렸다고 표시한다.</summary>
+    sealed class NodeBudget(int max)
     {
-        if (depth > 120) return null;
+        public int Used { get; private set; }
+        public bool Truncated { get; private set; }
+
+        public bool Take()
+        {
+            if (Used >= max) { Truncated = true; return false; }
+            Used++;
+            return true;
+        }
+
+        public void Cut() => Truncated = true;
+    }
+
+    JsonObject? Build(IUIAutomationElement e, Dictionary<string, IUIAutomationElement> ids, int depth, NodeBudget budget)
+    {
+        if (depth > 120) { budget.Cut(); return null; }
         int ct = e.GetCachedPropertyValue(P_ControlType) is int c ? c : 0;
         var type = TypeNames.TryGetValue(ct, out var tn) ? tn : "Custom";
         if (Dropped.Contains(type)) return null;
+        if (!budget.Take()) return null;
 
         var node = new JsonObject();
         if (e.GetCachedPropertyValue(P_RuntimeId) is int[] rid)
@@ -193,7 +221,7 @@ public sealed class UiaService
         var kids = e.GetCachedChildren();
         var arr = new JsonArray();
         for (int i = 0; i < (kids?.Length ?? 0); i++)
-            if (Build(kids!.GetElement(i), ids, depth + 1) is { } child) arr.Add(child);
+            if (Build(kids!.GetElement(i), ids, depth + 1, budget) is { } child) arr.Add(child);
         if (arr.Count > 0) node["c"] = arr;
         // 남은 자식이 없고(스크롤 막대만 있던 경우 포함) Value도 없는 본문(터미널 화면, 일부 편집기)은
         // 화면에 보이는 범위의 글자를 Text 패턴으로 읽는다.
@@ -240,6 +268,49 @@ public sealed class UiaService
             s = s[..cut] + "…";
         }
         node[key] = s;
+    }
+
+    /// <summary>
+    /// 휴대폰이 그 창에서 나갈 때 부른다. 에이전트가 최소화를 풀었던 창이면 다시 최소화해 PC 화면을 원래대로 둔다.
+    /// 그 사이 PC에서 그 창을 쓰고 있으면(맨 앞) 사용자가 쓰는 중으로 보고 그대로 둔다. 다시 최소화했으면 true.
+    /// </summary>
+    public bool Release(long hwnd)
+    {
+        lock (_gate)
+        {
+            if (!_restoredByAgent.Remove(hwnd)) return false;
+            var h = new IntPtr(hwnd);
+            if (!Native.Exists(h) || Native.Minimized(h) || Native.IsForeground(h)) return false;
+            Native.MinimizeWithoutActivating(h);
+            return true;
+        }
+    }
+
+    /// <summary>동작 기록용: 창 제목과 프로세스 이름.</summary>
+    public static string DescribeWindow(long hwnd)
+    {
+        var h = new IntPtr(hwnd);
+        string proc;
+        try { proc = Process.GetProcessById(Native.ProcessIdOf(h)).ProcessName; }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { proc = "?"; }
+        return $"\"{AuditLog.Clip(Native.WindowText(h), 60)}\" [{proc}]";
+    }
+
+    /// <summary>동작 기록용: 마지막으로 읽은 트리에서 그 요소의 종류와 이름.</summary>
+    public string DescribeTarget(long hwnd, string? id)
+    {
+        if (id is null) return "(창 전체)";
+        lock (_gate)
+        {
+            if (!_index.TryGetValue(hwnd, out var ids) || !ids.TryGetValue(id, out var el)) return "(사라진 요소)";
+            try
+            {
+                int ct = el.GetCachedPropertyValue(P_ControlType) is int c ? c : 0;
+                var type = TypeNames.GetValueOrDefault(ct, "Custom");
+                return el.GetCachedPropertyValue(P_Name) is string { Length: > 0 } name ? $"{type} \"{AuditLog.Clip(name, 60)}\"" : type;
+            }
+            catch (COMException) { return "(읽을 수 없는 요소)"; }
+        }
     }
 
     /// <summary>
@@ -386,7 +457,7 @@ public sealed class UiaService
     void PrepareKeyboard(IntPtr hwnd, IUIAutomationElement? el)
     {
         if (!Native.BringToFront(hwnd))
-            throw new InvalidOperationException("PC에서 이 창을 앞으로 가져오지 못해 키 입력을 보내지 않았습니다.");
+            throw new InvalidOperationException(Native.ElevatedForegroundNotice() ?? "PC에서 이 창을 앞으로 가져오지 못해 키 입력을 보내지 않았습니다.");
         if (el is null) { Thread.Sleep(60); return; }
         el.SetFocus();
         int pid = Native.ProcessIdOf(hwnd);
