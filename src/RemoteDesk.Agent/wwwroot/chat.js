@@ -216,17 +216,49 @@ export function renderChat(root, ctx) {
 /**
  * 메시지 보내기: 입력칸에 SetValue로 글을 넣고(ProseMirror 상태에 반영됨을 확인함) 보내기 버튼을 누른다.
  * 보내기 버튼은 글이 들어가야 켜지므로, 실패하면 잠깐 기다렸다 한 번 더 누른다.
+ * 버튼이 눌려도 앱이 빈 입력으로 보고 무시할 수 있으므로, 마지막에 PC 입력칸이 비워졌는지 확인한다.
  */
 async function sendMessage(ctx, composer, sendBtn, text) {
   if (!(await ctx.act("setValue", composer, { value: text }, { quiet: true }))) return false;
+  let pressed;
   if (!sendBtn) {
     ctx.toast("보내기 버튼을 찾지 못해 Enter로 보냅니다");
-    return ctx.act("key", composer, { value: "Enter" }, { quiet: true });
+    pressed = await ctx.act("key", composer, { value: "Enter" }, { quiet: true });
+  } else {
+    await sleep(250);
+    pressed = await ctx.act("invoke", sendBtn, {}, { quiet: true, silentError: true });
+    if (!pressed) {
+      await sleep(600);
+      pressed = await ctx.act("invoke", sendBtn, {}, { quiet: true });
+    }
   }
-  await sleep(250);
-  if (await ctx.act("invoke", sendBtn, {}, { quiet: true, silentError: true })) return true;
-  await sleep(600);
-  return ctx.act("invoke", sendBtn, {}, { quiet: true });
+  if (!pressed) return false;
+  if (await stillInComposer(ctx, composer, text)) {
+    ctx.toast("PC 앱이 메시지를 받지 않았습니다. PC 입력칸에 글이 그대로 남아 있으니 다시 보내 주세요", true);
+    return false;
+  }
+  return true;
+}
+
+/**
+ * 보낸 뒤에도 PC 입력칸에 보낸 글이 그대로 있는지. 앱은 보내면 입력칸을 비우므로, 잠깐씩 두 번 확인해
+ * 끝까지 그대로면 전송되지 않은 것으로 본다. 입력칸을 다시 찾지 못하거나 읽지 못하면 판단하지 않는다(false).
+ */
+export async function stillInComposer(ctx, composer, text, waits = [800, 1200]) {
+  for (const ms of waits) {
+    await sleep(ms);
+    const root = await ctx.readTree().catch(() => null);
+    const now = root && flatten(root).find((n) => n.id === composer.id);
+    if (!now || !sameComposerText(now.v ?? "", text)) return false;
+  }
+  return true;
+}
+
+// 에이전트는 값(v)을 2,000자에서 자르고 "…"를 붙여 보낸다(UiaService.Str). 잘린 값이면 앞부분이 같은지로 본다.
+const VALUE_MAX = 2000;
+function sameComposerText(v, text) {
+  if (v.trim() === text.trim()) return true;
+  return v.length >= VALUE_MAX && v.endsWith("…") && text.length > VALUE_MAX - 1 && text.startsWith(v.slice(0, -1));
 }
 
 function turnView(t, ctx) {

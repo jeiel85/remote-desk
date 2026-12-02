@@ -1,0 +1,26 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: 에이전트 빌드
+        run: dotnet build src/RemoteDesk.Agent -c Release
+      - name: 단위 시험
+        run: dotnet test tests/RemoteDesk.Agent.Tests -c Release
+      - name: 휴대폰 화면 스크립트 구문 검사
+        shell: bash
+        run: |
+          for f in src/RemoteDesk.Agent/wwwroot/*.js; do node --input-type=module --check < "$f"; done

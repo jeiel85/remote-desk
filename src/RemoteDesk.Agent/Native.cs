@@ -5,7 +5,7 @@ namespace RemoteDesk.Agent;
 /// <summary>창 상태 확인·전면화와 키보드 입력 주입에 쓰는 Win32 호출.</summary>
 static class Native
 {
-    const int SW_RESTORE = 9, SW_SHOWNOACTIVATE = 4;
+    const int SW_RESTORE = 9, SW_SHOWNOACTIVATE = 4, SW_SHOWMINNOACTIVE = 7;
     const int DWMWA_CLOAKED = 14;
     const uint INPUT_KEYBOARD = 1;
     const uint KEYEVENTF_KEYUP = 0x0002, KEYEVENTF_UNICODE = 0x0004, KEYEVENTF_EXTENDEDKEY = 0x0001;
@@ -98,6 +98,21 @@ static class Native
         finally { CloseHandle(proc); }
     }
 
+    /// <summary>
+    /// 지금 맨 앞 창이 관리자 권한(또는 그보다 높은 권한) 프로세스라 일반 권한 에이전트의 전면화·키 입력이
+    /// Windows(UIPI)에 막히는 상황이면 사용자에게 보여 줄 안내를, 아니면 null을 돌려준다.
+    /// </summary>
+    public static string? ElevatedForegroundNotice()
+    {
+        if (IsElevated(Environment.ProcessId)) return null; // 에이전트 자신이 관리자 권한이면 막히지 않는다
+        var fg = GetForegroundWindow();
+        if (fg == IntPtr.Zero) return null;
+        int pid = ProcessIdOf(fg);
+        if (pid == 0 || !IsElevated(pid)) return null;
+        var title = WindowText(fg);
+        return $"PC 맨 앞에 관리자 권한 창{(title.Length > 0 ? $"({title})" : "")}이 있어 Windows가 키 입력을 막습니다. PC에서 그 창을 최소화하거나 닫은 뒤 다시 시도해 주세요.";
+    }
+
     public static bool Exists(IntPtr h) => IsWindow(h);
     public static bool Minimized(IntPtr h) => IsIconic(h);
     public static bool Visible(IntPtr h) => IsWindowVisible(h);
@@ -107,6 +122,9 @@ static class Native
 
     /// <summary>최소화된 창은 UI 트리를 거의 내놓지 않으므로, 포커스를 뺏지 않고 복원한다.</summary>
     public static void RestoreWithoutActivating(IntPtr h) => ShowWindow(h, SW_SHOWNOACTIVATE);
+
+    /// <summary>복원했던 창을 포커스를 건드리지 않고 다시 최소화한다.</summary>
+    public static void MinimizeWithoutActivating(IntPtr h) => ShowWindow(h, SW_SHOWMINNOACTIVE);
 
     /// <summary>지금 전면 창이 h 자신이거나 h가 소유한 창(대화상자·이름 바꾸기 상자 등)인지.</summary>
     public static bool IsForeground(IntPtr h)
@@ -255,6 +273,6 @@ static class Native
         var arr = list.ToArray();
         uint sent = SendInput((uint)arr.Length, arr, Marshal.SizeOf<INPUT>());
         if (sent != arr.Length)
-            throw new InvalidOperationException("키 입력이 막혔습니다. PC가 잠겨 있거나, 관리자 권한 창이 앞에 있을 수 있습니다.");
+            throw new InvalidOperationException(ElevatedForegroundNotice() ?? "키 입력이 막혔습니다. PC가 잠겨 있거나, 관리자 권한 창이 앞에 있을 수 있습니다.");
     }
 }
