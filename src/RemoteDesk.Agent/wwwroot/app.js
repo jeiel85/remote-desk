@@ -120,11 +120,14 @@ async function poll(first = false) {
     liveDot?.classList.remove("err");
     liveDot?.classList.add("on");
     if (data) {
-      if (data.restored) toast("최소화된 창을 PC에서 복원했습니다. 이 창에서 나가면 다시 최소화합니다");
-      else if (data.truncated && truncatedNotice !== hwnd) {
+      // 두 안내가 같은 트리에 함께 올 수 있다(최소화된 큰 창). 내용이 그대로면 다음부터는 204만 오므로 한 번에 알린다.
+      const notices = [];
+      if (data.restored) notices.push("최소화된 창을 PC에서 복원했습니다. 이 창에서 나가면 다시 최소화합니다");
+      if (data.truncated && truncatedNotice !== hwnd) {
         truncatedNotice = hwnd;
-        toast(`요소가 너무 많아 앞쪽 ${data.nodes}개만 보여 줍니다`);
+        notices.push(`요소가 너무 많아 앞쪽 ${data.nodes}개만 보여 줍니다`);
       }
+      if (notices.length) toast(notices.join(" · "));
       snapshot = data;
       render();
     }

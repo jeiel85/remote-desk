@@ -245,14 +245,20 @@ async function sendMessage(ctx, composer, sendBtn, text) {
  * 끝까지 그대로면 전송되지 않은 것으로 본다. 입력칸을 다시 찾지 못하거나 읽지 못하면 판단하지 않는다(false).
  */
 export async function stillInComposer(ctx, composer, text, waits = [800, 1200]) {
-  const want = text.trim();
   for (const ms of waits) {
     await sleep(ms);
     const root = await ctx.readTree().catch(() => null);
     const now = root && flatten(root).find((n) => n.id === composer.id);
-    if (!now || (now.v ?? "").trim() !== want) return false;
+    if (!now || !sameComposerText(now.v ?? "", text)) return false;
   }
   return true;
+}
+
+// 에이전트는 값(v)을 2,000자에서 자르고 "…"를 붙여 보낸다(UiaService.Str). 잘린 값이면 앞부분이 같은지로 본다.
+const VALUE_MAX = 2000;
+function sameComposerText(v, text) {
+  if (v.trim() === text.trim()) return true;
+  return v.length >= VALUE_MAX && v.endsWith("…") && text.length > VALUE_MAX - 1 && text.startsWith(v.slice(0, -1));
 }
 
 function turnView(t, ctx) {
